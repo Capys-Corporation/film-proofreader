@@ -54,15 +54,15 @@ The lettering was large white type with a black edge on a plain moving backgroun
 | Wrong brand name | 4 | 0 | 4 | 0 |
 | A sentence said twice | 4 | 3 | 0 | 1 |
 | A sentence added | 4 | 4 | 0 | 0 |
-| Ending cut off | 4 | 1 | 3 | 0 |
+| Ending cut off | 4 | 3 | 1 | 0 |
 | Second half of the file zeroed | 4 | 4 | 0 | 0 |
-| **All** | **28** | **16** | **11** | **1** |
+| **All** | **28** | **18** | **9** | **1** |
 
 A swapped word or a wrong name is only ever "please check": one mis-heard word looks exactly like one wrong word.
 
-False alarms, over all 32 films: none "likely wrong", 13 "please check". Three of the four clean films had at least one. They were names and single words heard wrongly (for example "Owl" heard as "Isle", "We check" heard as "Reject").
+False alarms, over all 32 films: none "likely wrong", 8 "please check". Two of the four clean films had one: names and single words heard wrongly (for example "Owl" heard as "Isle").
 
-The miss: a sentence said twice was written down once by the speech model.
+The miss: a sentence said twice was written down once by the speech model. The voice is generated afresh on each run, so these figures move by a film or so from run to run.
 
 ### Words on screen
 
