@@ -12,7 +12,7 @@ It runs on an ordinary computer without a graphics card. It is free, uses no pai
 |---|---|
 | Is the file whole? | frames or sound that will not decode, stretches of zero bytes, a file that ends early, picture and sound of different length |
 | Do the spoken words match the script? | a line missing, added, changed or said twice, an ending cut off mid-word |
-| Are names right? | brands, people and web addresses from your own list, heard differently |
+| Do names match your list? | a brand, person or web address where the speech model heard something else: a prompt to listen, not a check of how it was said |
 | Are the words on screen right? | a misspelt name or title, a price that is not in the script, text gone too quickly to read |
 
 Without a script it still checks the file, the names and the words on screen, and tells you what it could not check.
@@ -96,7 +96,7 @@ permissions:
 
 jobs:
   proofread:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

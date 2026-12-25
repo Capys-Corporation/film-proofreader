@@ -109,7 +109,7 @@ def build():
                          names_path: str = "", names_text: str = "",
                          report_path: str = "") -> dict:
         """Proofread a finished short film on this computer: is the file damaged, are the
-        spoken words those of the script, are names and on-screen words right?
+        spoken words those of the script, do names and on-screen words match?
 
         Give the script as a file path or as text. A names file lists brands and web
         addresses, one per line. Takes a few minutes for a one-minute film.
