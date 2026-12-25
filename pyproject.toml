@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "film-proofreader"
+dynamic = ["version"]
+description = "Check a finished short film against its script, on your own computer."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD-PARTY.md", "src/film_proofreader/data/SCOWL-COPYRIGHT.txt"]
+authors = [{ name = "Capys Corporation (Pty) Ltd", email = "support@capyscorporation.co.za" }]
+requires-python = ">=3.10"
+keywords = ["video", "proofreading", "quality-check", "subtitles", "ocr", "speech-recognition", "mcp"]
+dependencies = [
+    "numpy>=1.24",
+    "faster-whisper>=1.1,<2",
+    "rapidocr>=3.3,<4",
+    "onnxruntime>=1.17",
+]
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.10,<2"]
+test = ["pytest>=8", "mcp>=1.10,<2"]
+
+[project.scripts]
+film-proofreader = "film_proofreader.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "film_proofreader.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+film_proofreader = ["data/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+markers = ["models: runs the real speech and text models (slow, downloads them once)"]
+addopts = "-m 'not models'"

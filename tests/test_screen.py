@@ -1,0 +1,116 @@
+from helpers import ids, on_screen
+
+from film_proofreader import onscreen
+from film_proofreader.names import parse_names
+from film_proofreader.screen import Box, Merger, consensus
+from film_proofreader.script import parse_script
+from film_proofreader.spelling import is_run_together, is_word, suggestion
+
+NAMES = parse_names("Lemon Wagon | also: LemonWagon\nlemonwagon.example\n")
+SCRIPT = parse_script("Fresh lemonade delivered on Saturday. Large cups cost R20.\n")
+
+
+def box(text, score=0.97, y=100.0):
+    return Box(text, score, 50.0, y, 400.0, y + 50.0)
+
+
+def test_the_most_common_reading_wins():
+    readings = [box("Free delivery"), box("Free delivery"), box("Free delivry", 0.8)]
+    text, score, agreement = consensus(readings)
+    assert text == "Free delivery"
+    assert score == 0.97
+    assert round(agreement, 2) == 0.67
+
+
+def test_the_same_text_over_several_frames_is_one_text():
+    merger = Merger()
+    for i in range(4):
+        merger.add(i * 0.4, [box("Open daily"), box("Lemon Wagon", y=300)], [b"a", b"b"])
+    merger.add(1.6, [box("Lemon Wagon", y=300)], [b"c"])
+    texts = merger.texts(frame_height=1000, step=0.2)
+    assert [t.text for t in texts] == ["Open daily", "Lemon Wagon"]
+    daily, name = texts
+    assert daily.start == 0 and 1.2 < daily.end < 1.6
+    assert name.end > daily.end and name.readings == 5
+
+
+def test_text_that_types_itself_on_is_one_text():
+    merger = Merger()
+    for i, shown in enumerate(["Fre", "Free del", "Free delivery", "Free delivery", "Free delivery"]):
+        merger.add(i * 0.4, [Box(shown, 0.95, 50, 100, 50 + 28 * len(shown), 150)], [b""])
+    assert [t.text for t in merger.texts(1000, 0.2)] == ["Free delivery"]
+
+
+def test_dictionary():
+    assert all(is_word(w) for w in ["colour", "color", "Saturday's", "braai", "don't", "sign-up"])
+    assert not is_word("delivry")
+    assert suggestion("recieve") == "receive"
+    assert is_run_together("freedelivery")
+    assert not is_run_together("delivry")
+
+
+def check(*texts, script=SCRIPT, names=NAMES):
+    return onscreen.check(list(texts), script, names)
+
+
+def test_correct_text_is_left_alone():
+    found = check(
+        on_screen("Lemon Wagon"), on_screen("Fresh lemonade delivered", y=200),
+        on_screen("LARGE CUPS R20", y=300), on_screen("www.lemonwagon.example", y=400),
+    )
+    assert found == []
+
+
+def test_a_misspelt_name_is_likely_wrong_when_read_steadily():
+    assert ids(check(on_screen("Lemon Wagom"))) == [("name-misspelt-on-screen", "likely-wrong")]
+
+
+def test_an_unsteady_reading_of_a_name_is_only_please_check():
+    found = check(on_screen("Lemon Wagom", score=0.75, readings=1, end=1.4))
+    assert [f.level for f in found if f.id == "name-misspelt-on-screen"] == ["please-check"]
+
+
+def test_look_alike_characters_are_not_a_fault():
+    assert check(on_screen("Lernon Wagon"), on_screen("Lemon Wag0n", y=200)) == []
+
+
+def test_a_misspelt_web_address():
+    found = check(on_screen("lemonwagan.example"))
+    assert ids(found) == [("address-misspelt-on-screen", "likely-wrong")]
+
+
+def test_a_misspelt_word_from_the_script():
+    found = check(on_screen("Fresh lemonade delivred"))
+    assert ids(found) == [("screen-word-differs-from-script", "likely-wrong")]
+    assert "delivered" in found[0].evidence
+
+
+def test_a_misspelt_word_without_a_script():
+    found = check(on_screen("Please recieve our thanks"), script=None, names=[])
+    assert ids(found) == [("possible-misspelling", "please-check")]
+
+
+def test_a_price_that_the_script_does_not_have():
+    assert ids(check(on_screen("Large cups R25"))) == [("price-not-in-script", "please-check")]
+
+
+def test_a_caption_that_disagrees_with_the_voice():
+    found = check(on_screen("Fresh lemonade delivered on Sunday"))
+    assert ids(found) == [("screen-text-differs-from-script", "please-check")]
+
+
+def test_a_line_the_script_asks_for():
+    script = parse_script("Hello.\nSCREEN: Open every weekend\n")
+    assert check(on_screen("Open every weekend"), script=script) == []
+    assert ids(check(on_screen("Come and visit"), script=script)) == [("screen-text-missing", "please-check")]
+
+
+def test_text_that_flashes_past():
+    found = check(on_screen("Offer ends this Friday", start=2.0, end=2.4, readings=1), script=None)
+    assert ids(found) == [("text-too-brief", "please-check")]
+    assert check(on_screen("Offer ends this Friday", start=2.0, end=4.0), script=None) == []
+
+
+def test_the_same_slip_is_reported_once():
+    found = check(on_screen("Lemon Wagom"), on_screen("Lemon Wagom", start=6.0, end=8.0))
+    assert len(found) == 1
