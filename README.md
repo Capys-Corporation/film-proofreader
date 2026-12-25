@@ -59,6 +59,8 @@ Order today, only R20.
 SCREEN: Free delivery this week
 ```
 
+A subtitle file (`.srt` or `.vtt`) also works as the script.
+
 Lines starting with `SCREEN:` are words that should appear in the picture. Numbers, prices, web addresses and British or American spelling are compared by meaning, so `R20` matches "twenty rand".
 
 ### The names file

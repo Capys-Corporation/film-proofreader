@@ -3,7 +3,8 @@
 Spoken lines are checked against the sound. Lines that start with "SCREEN:"
 or "ON SCREEN:" are words that should appear in the picture. Text in [square]
 or (round) brackets is a direction and is ignored, as are lines starting with
-"#" and speaker labels written in capitals ("MUM:").
+"#" and speaker labels written in capitals ("MUM:"). A subtitle file (SRT or
+WebVTT) also works: its timings are ignored.
 """
 
 from __future__ import annotations
@@ -28,10 +29,28 @@ class Script:
         return [i for i, s in enumerate(self.sentence) if s == number]
 
 
+_TIMING = re.compile(r"^\s*(?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->")
+
+
+def _from_subtitles(source: str) -> str:
+    """The words of an SRT or WebVTT file, one paragraph, timings removed."""
+    words = []
+    for block in re.split(r"\n\s*\n", source.replace("\r", "")):
+        lines = block.split("\n")
+        for i, line in enumerate(lines):
+            if _TIMING.match(line):
+                words.extend(re.sub(r"<[^>]*>|\{[^}]*\}", "", text).strip() for text in lines[i + 1:])
+                break
+    return " ".join(w for w in words if w)
+
+
 def parse_script(source: str) -> Script:
     script = Script()
     number = 0
-    for line in source.lstrip("\ufeff").splitlines():
+    source = source.lstrip("\ufeff")
+    if any(_TIMING.match(line) for line in source.splitlines()):
+        source = _from_subtitles(source)
+    for line in source.splitlines():
         if line.lstrip().startswith("#"):
             continue
         screen = _SCREEN.match(line)
