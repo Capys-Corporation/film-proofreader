@@ -1,0 +1,3 @@
+# One name per line. After a bar: other spellings, or ways it may be heard.
+Lemon Wagon | also: LemonWagon | heard: lemon waggon
+lemonwagon.example

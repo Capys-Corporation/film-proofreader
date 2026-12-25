@@ -1,0 +1,23 @@
+# Check a film whenever it changes. Copy to .github/workflows/ in your own repository.
+name: proofread the film
+
+on:
+  push:
+    paths: ["advert/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  proofread:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # For safety, replace v0.1.0 with the full commit id of the release you trust.
+      - uses: Capys-Corporation/film-proofreader@v0.1.0
+        with:
+          film: advert/film.mp4
+          script: advert/script.txt
+          names: advert/names.txt
