@@ -120,3 +120,64 @@ def test_a_misspelt_line_the_script_asks_for_is_reported_once():
     script = parse_script("Hello.\nSCREEN: Fresh juice every morning\n")
     found = check(on_screen("Fresh juice every mroning"), script=script)
     assert [f.id for f in found] == ["screen-word-differs-from-script"]
+
+
+def page_of_text(merger, headline=True):
+    boxes = [box(f"line number {n} of a printed page", y=60.0 * n) for n in range(10)]
+    boxes = [Box(b.text, b.score, b.x1, b.y1, b.x2, b.y1 + 30) for b in boxes]
+    if headline:
+        boxes.append(Box("Large caption", 0.98, 50, 900, 600, 990))
+    merger.add(0.0, boxes, [b""] * len(boxes))
+
+
+def test_the_lines_of_a_printed_page_are_marked_as_background():
+    merger = Merger()
+    page_of_text(merger)
+    texts = merger.texts(frame_height=1000, step=0.2, frame_width=720)
+    marked = {t.text: t.background for t in texts}
+    assert marked.pop("Large caption") is False
+    assert marked and all(marked.values())
+
+
+def test_a_few_lines_are_not_a_page():
+    merger = Merger()
+    merger.add(0.0, [box("Open daily"), box("Lemon Wagon", y=300)], [b"", b""])
+    assert not any(t.background for t in merger.texts(1000, 0.2, frame_width=720))
+
+
+def test_text_touching_the_edge_is_marked_as_cut():
+    merger = Merger()
+    merger.add(0.0, [Box("out me", 0.97, 0.0, 100, 300, 150), Box("this docume", 0.97, 400, 300, 720, 350)],
+               [b"", b""])
+    first, second = merger.texts(1000, 0.2, frame_width=720)
+    assert (first.cut_left, first.cut_right) == (True, False)
+    assert (second.cut_left, second.cut_right) == (False, True)
+
+
+def test_odd_words_on_a_printed_page_become_one_note():
+    texts = [on_screen("Fresh lemonade delivred", y=100), on_screen("on Saturdy morning", y=200)]
+    for text in texts:
+        text.background = True
+    found = check(*texts)
+    assert ids(found) == [("odd-words-in-dense-text", "note")]
+    assert "delivred" in found[0].evidence and "Saturdy" in found[0].evidence
+
+
+def test_a_name_on_a_printed_page_is_never_likely_wrong():
+    text = on_screen("Lemon Wagom")
+    text.background = True
+    assert ids(check(text)) == [("name-misspelt-on-screen", "please-check")]
+
+
+def test_a_word_cut_by_the_edge_is_not_a_misspelling():
+    text = on_screen("elivered on Saturd")
+    text.cut_left = text.cut_right = True
+    assert check(text) == []
+
+
+def test_brief_text_that_the_voice_is_saying_is_left_alone():
+    caption = on_screen("Fresh lemonade delivered on", start=2.0, end=2.4)
+    assert check(caption) == []
+    page = on_screen("Offer ends this Friday", start=2.0, end=2.4)
+    page.background = True
+    assert check(page, script=None) == []

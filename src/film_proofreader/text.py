@@ -60,7 +60,7 @@ FILLERS = {"um", "uh", "erm", "er", "mm", "hmm", "mhm"}
 # Words that sound the same cannot be told apart by listening.
 SOUND_ALIKES = {
     "too": "to", "buy": "by", "bye": "by", "know": "no", "knew": "new",
-    "write": "right", "sea": "see", "hear": "here", "their": "there",
+    "write": "right", "sea": "see", "hear": "here", "their": "there", "hay": "hey",
     "whether": "weather", "hour": "our", "witch": "which", "won": "1",
     "sun": "son", "ate": "8", "fore": "for", "whole": "hole",
 }
@@ -149,6 +149,9 @@ def _price(amount: str, unit: str) -> list:
 def split_word(word: str) -> list:
     """One written or heard word -> a list of plain parts."""
     raw = plain(word).strip()
+    # a recogniser can write the end of an address as a word of its own: ".za"
+    if re.match(r"\.(?:co|za|com|org|net|io|africa|app|dev|uk|example)(?![a-z0-9])", raw):
+        return ["dot", *split_word(raw[1:])]
     raw = raw.strip(" \t\n\"()[]{}<>*_~`|\u201c\u201d\u00ab\u00bb\u2026")
     raw = raw.rstrip(".,;:!?'-\u2013\u2014").lstrip(".,;:!?'-\u2013\u2014")
     if not raw:

@@ -65,3 +65,12 @@ def test_addresses_are_recognised():
 def test_edit_distance_counts_a_swap_once():
     assert edit_distance("recieve", "receive") == 1
     assert edit_distance("abc", "abc") == 0
+
+
+def test_an_address_heard_in_pieces_keeps_its_dots():
+    assert canon_list("lemonwagon .co .za") == canon_list("lemonwagon dot co dot za")
+    assert "dot" not in canon_list("well ...so it goes")
+
+
+def test_hey_and_hay_sound_the_same():
+    assert canon_list("hey") == canon_list("hay")

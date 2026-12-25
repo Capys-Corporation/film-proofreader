@@ -8,6 +8,7 @@ likely wrong. Everything else is "please check".
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from .align import align
 from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Finding, Picture, span
@@ -276,9 +277,12 @@ def check_screen_lines(script, texts: list, reported: set = frozenset()) -> list
     return out
 
 
-def check_brief(texts: list, known: set) -> list:
+def check_brief(texts: list, known: set, spoken: str = "") -> list:
     out = []
     for text in texts:
+        # pages inside the picture are not captions, and a caption of the voice is heard
+        if text.background or (spoken and squash(text.text) in spoken):
+            continue
         words = _WORD.findall(text.text)
         if len(words) < 2 and len(squash(text.text)) < 8:
             continue
@@ -306,6 +310,30 @@ def check_brief(texts: list, known: set) -> list:
     return out
 
 
+def _whole_words(text):
+    """The text without a first or last word that the edge of the picture may cut."""
+    words = text.text.split()
+    words = words[1 if text.cut_left else 0:len(words) - (1 if text.cut_right else 0)]
+    return replace(text, text=" ".join(words))
+
+
+def _odd_words(odd: dict) -> Finding:
+    texts = sorted((t for _, t in odd.values()), key=lambda t: t.start)
+    words = [word for word, _ in odd.values()]
+    shown = ", ".join(f'"{w}"' for w in words[:12])
+    if len(words) > 12:
+        shown += f" and {len(words) - 12} more"
+    return Finding(
+        id="odd-words-in-dense-text", level=NOTE,
+        title="Odd words in a picture full of text",
+        detail="Where the picture holds a page or a screen full of text, words are often misread, "
+               "so these are not listed one by one.",
+        where=span(texts[0].start, max(t.end for t in texts)),
+        evidence=shown, howToFix="If that text matters, read it yourself.", start=texts[0].start,
+        pictures=[p for t in texts[:3] for p in _picture(t)],
+    )
+
+
 def check(texts: list, script=None, names: list | None = None) -> list:
     names = names or []
     script_words = _script_words(script)
@@ -314,6 +342,7 @@ def check(texts: list, script=None, names: list | None = None) -> list:
     script_canon = canon_list(" ".join(script.words)) if script else []
     found: list = []
     by_key: dict = {}
+    odd: dict = {}  # doubts about words on pages inside the picture
 
     reported: set = set()  # texts that already have a spelling finding
 
@@ -332,17 +361,30 @@ def check(texts: list, script=None, names: list | None = None) -> list:
     for text in texts:
         name_findings, name_words = check_names(text, names, script_words)
         for finding in name_findings:
+            if text.background and finding.level == LIKELY_WRONG:
+                finding.level = PLEASE_CHECK
             keep(finding.evidence, finding, text)
-        for key, finding in check_words(text, script_words, name_words | name_parts):
+        whole = _whole_words(text)
+        words = check_words(whole, script_words, name_words | name_parts)
+        prices = check_prices(whole, wanted_prices)
+        if text.background:
+            originals = {plain(w): w for w in _WORD.findall(text.text)}
+            for key, _ in [*words, *prices]:
+                odd.setdefault(key, (originals.get(key, key), text))
+            continue
+        for key, finding in words:
             keep(key, finding, text)
-        for key, finding in check_prices(text, wanted_prices):
+        for key, finding in prices:
             keep(key, finding)
-        if not name_findings:
+        if not name_findings and not text.cut_left and not text.cut_right:
             for key, finding in check_captions(text, script_canon):
                 keep(key, finding)
     if script:
         for finding in check_screen_lines(script, texts, reported):
             keep(finding.evidence, finding)
-    for finding in check_brief(texts, script_words | name_parts):
+    spoken = squash(" ".join(script.words)) if script else ""
+    for finding in check_brief(texts, script_words | name_parts, spoken):
         keep(finding.evidence, finding)
+    if odd:
+        found.append(_odd_words(odd))
     return found

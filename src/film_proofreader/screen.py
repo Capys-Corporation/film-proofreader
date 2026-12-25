@@ -20,6 +20,9 @@ SAMPLE_FPS = 5.0
 MIN_GAP = 0.4  # seconds between two readings while the picture keeps moving
 MAX_GAP = 1.6  # read again even if nothing seems to change
 MIN_SCORE = 0.6
+# this many pieces of text at once is a page or a screen full of text, where
+# only lettering at least twice the usual height is taken to be a caption
+DENSE = 9
 
 
 @dataclass
@@ -47,6 +50,9 @@ class ScreenText:
     agreement: float  # share of readings that gave exactly this text
     box: tuple = (0, 0, 0, 0)
     crop: bytes = b""
+    background: bool = False  # one of many lines of a page inside the picture
+    cut_left: bool = False  # touches the edge, so its first word may be cut off
+    cut_right: bool = False
 
 
 def overlap(a: Box, b: Box) -> float:
@@ -102,7 +108,9 @@ class Merger:
     def add(self, time: float, boxes: list, crops: list) -> None:
         live = [t for t in self.tracks if t.open]
         taken: set = set()
+        usual = float(np.median([b.height for b in boxes])) if len(boxes) >= DENSE else 0.0
         for box, crop in zip(boxes, crops):
+            background = box.height < 2 * usual
             best, best_value = None, 0.0
             for i, track in enumerate(live):
                 if i in taken:
@@ -116,11 +124,11 @@ class Merger:
                 if place + like > best_value:
                     best, best_value = i, place + like
             if best is None:
-                self.tracks.append(Track(time, time, [(box, time, crop)]))
+                self.tracks.append(Track(time, time, [(box, time, crop, background)]))
             else:
                 taken.add(best)
                 live[best].last = time
-                live[best].readings.append((box, time, crop))
+                live[best].readings.append((box, time, crop, background))
         for i, track in enumerate(live):
             if i not in taken:
                 track.open = False
@@ -132,7 +140,7 @@ class Merger:
             if track.open:
                 track.last = time
 
-    def texts(self, frame_height: int, step: float) -> list:
+    def texts(self, frame_height: int, step: float, frame_width: int = 0) -> list:
         out = []
         for track in self.tracks:
             boxes = [r[0] for r in track.readings]
@@ -150,6 +158,9 @@ class Merger:
                 text=text, start=track.first, end=max(end, track.first + step), score=score,
                 height=height, readings=len(boxes), agreement=agreement,
                 box=(box.x1, box.y1, box.x2, box.y2), crop=pick[2],
+                background=2 * sum(r[3] for r in track.readings) > len(boxes),
+                cut_left=bool(frame_width) and box.x1 <= 0.01 * frame_width,
+                cut_right=bool(frame_width) and box.x2 >= 0.99 * frame_width,
             ))
         return drop_fragments(out)
 
@@ -257,4 +268,4 @@ def read_screen(path: str, width: int, height: int, reader=None, progress=None) 
                 progress(f"reading the screen, {time:.0f} s")
         elif not differs:
             merger.seen(time)
-    return merger.texts(out_h, step), reads
+    return merger.texts(out_h, step, out_w), reads
