@@ -3,9 +3,13 @@
     python scripts/measure_accuracy.py out/flite            (all four stories)
     python scripts/measure_accuracy.py out/flite juice      (one story)
     python scripts/measure_accuracy.py out/flite --summary  (add the parts up)
+
+--model NAME picks another speech model; --speech-only and --screen-only skip
+the faults that the other half of the tool looks for.
     FILM_PROOFREADER_VOICE=piper:voice.onnx python scripts/measure_accuracy.py out/piper
 """
 
+import argparse
 import json
 import sys
 import time
@@ -15,7 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 
 from scenarios import EXPECTED, cases, names_text, script_text, voice  # noqa: E402
 
-from film_proofreader.runner import check  # noqa: E402
+from film_proofreader.runner import Options, check  # noqa: E402
+from film_proofreader.speech import DEFAULT_MODEL  # noqa: E402
+
+SPOKEN = {"clean", "missing-sentence", "swapped-word", "wrong-name", "repeated-sentence",
+          "added-sentence", "cut-off-ending", "zeroed-half"}
+SEEN = {"clean", "misspelt-title", "misspelt-name", "wrong-price", "brief-text", "zeroed-half"}
 
 
 def score(case, report) -> dict:
@@ -38,16 +47,19 @@ def score(case, report) -> dict:
     }
 
 
-def main(folder: str, only: list) -> None:
+def main(folder: str, only: list, options: Options) -> None:
     out = Path(folder)
+    out.mkdir(parents=True, exist_ok=True)
     rows = []
-    for case in cases():
+    faults = [f for f in EXPECTED
+              if (options.screen or f in SPOKEN) and (options.speech or f in SEEN)]
+    for case in cases(faults=faults):
         if only and case.story.key not in only:
             continue
         here = out / f"{case.story.key}-{case.fault}"
         film = case.build(here)
         started = time.time()
-        report = check(str(film), script_text(case.story), names_text(case.story))
+        report = check(str(film), script_text(case.story), names_text(case.story), options)
         row = score(case, report)
         row["seconds"] = round(time.time() - started, 1)
         row["incomplete"] = report.incomplete
@@ -90,8 +102,16 @@ def summarise(rows: list) -> None:
 
 
 if __name__ == "__main__":
-    target = sys.argv[1] if len(sys.argv) > 1 else "out/accuracy"
-    if sys.argv[2:] == ["--summary"]:
-        combine(target)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", nargs="?", default="out/accuracy")
+    parser.add_argument("stories", nargs="*")
+    parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--speech-only", action="store_true")
+    parser.add_argument("--screen-only", action="store_true")
+    args = parser.parse_intermixed_args()
+    if args.summary:
+        combine(args.folder)
     else:
-        main(target, sys.argv[2:])
+        main(args.folder, args.stories,
+             Options(model=args.model, speech=not args.screen_only, screen=not args.speech_only))
