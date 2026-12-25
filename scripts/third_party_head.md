@@ -20,7 +20,7 @@ Some installed packages carry parts with stronger conditions than their own lice
 
 | Model | Licence | Where it comes from |
 |---|---|---|
-| Whisper large-v3-turbo, converted for CTranslate2 | MIT | downloaded from Hugging Face on first use (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`) |
+| Whisper small.en and small, converted for CTranslate2 | MIT | downloaded from Hugging Face on first use (`Systran/faster-whisper-small.en`, `Systran/faster-whisper-small`), checked against a fingerprint |
 | Silero voice activity detector | MIT | inside the faster-whisper package |
 | PP-OCR text detection and recognition models | Apache-2.0, copyright the PaddleOCR authors (Baidu) | inside the RapidOCR package |
 

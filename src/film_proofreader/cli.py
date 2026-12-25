@@ -5,16 +5,21 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 
-from . import __version__
-from .model import EXIT_COULD_NOT_CHECK, LIKELY_WRONG, PLEASE_CHECK
-from .speech import DEFAULT_MODEL
+from . import __version__, media, models
+from .model import EXIT_COULD_NOT_CHECK, LIKELY_WRONG, PLEASE_CHECK, clean
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(clean(message))  # it can quote a file name
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(
+    top = Parser(
         prog="film-proofreader",
         description="Check a finished short film against its script, on your own computer.",
     )
@@ -34,16 +39,17 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--summary-markdown", metavar="PATH", help="add a Markdown summary to this file")
     check.add_argument("--fail-on", choices=[LIKELY_WRONG, PLEASE_CHECK], default=LIKELY_WRONG,
                        help="what makes the exit code 1 (default: %(default)s)")
-    check.add_argument("--model", default=DEFAULT_MODEL,
-                       help="Whisper model name or folder (default: %(default)s)")
+    check.add_argument("--model", default="",
+                       help="Whisper model name or folder (default: small.en for English, else small)")
     check.add_argument("--language", default="en", help="spoken language, or auto (default: %(default)s)")
     check.add_argument("--threads", type=int, default=0, help="CPU threads (default: all)")
     check.add_argument("--no-speech", action="store_true", help="skip the spoken words")
     check.add_argument("--no-screen", action="store_true", help="skip the on-screen words")
     check.add_argument("--quiet", action="store_true", help="no progress messages")
 
-    models = commands.add_parser("models", help="download the speech model now, for offline use")
-    models.add_argument("--model", default=DEFAULT_MODEL)
+    fetch = commands.add_parser("models", help="download the speech model now, for offline use")
+    fetch.add_argument("--model", default="")
+    fetch.add_argument("--language", default="en")
 
     commands.add_parser("mcp", help="run as an MCP server over stdio")
     return top
@@ -56,7 +62,27 @@ def _same_file(a: str, b: str) -> bool:
         return False
 
 
+def _stop_cleanly(number, _frame):
+    media.stop()
+    raise SystemExit(128 + number)
+
+
 def run_check(args) -> int:
+    signals = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    before = {}
+    for number in signals:
+        try:
+            before[number] = signal.signal(number, _stop_cleanly)
+        except ValueError:  # not the main thread
+            break
+    try:
+        return _check(args)
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+def _check(args) -> int:
     from . import report_html, report_text
     from .runner import CannotCheck, Options, check, read_text
 
@@ -64,7 +90,7 @@ def run_check(args) -> int:
         stage = message.split(",")[0]
         if not args.quiet and stage != _seen[0]:
             _seen[0] = stage
-            print(f"... {stage}", file=sys.stderr, flush=True)
+            print(f"... {clean(stage)}", file=sys.stderr, flush=True)
 
     try:
         script = read_text(args.script) if args.script else None
@@ -75,7 +101,7 @@ def run_check(args) -> int:
             progress,
         )
     except (CannotCheck, OSError) as error:
-        print(f"film-proofreader: could not check: {error}", file=sys.stderr)
+        print(f"film-proofreader: could not check: {clean(error)}", file=sys.stderr)
         return EXIT_COULD_NOT_CHECK
 
     target = None
@@ -96,7 +122,7 @@ def run_check(args) -> int:
             with open(args.summary_markdown, "a", encoding="utf-8") as handle:
                 handle.write(report_text.markdown(report))
     except OSError as error:
-        print(f"film-proofreader: could not write the report: {error}", file=sys.stderr)
+        print(f"film-proofreader: could not write the report: {clean(error)}", file=sys.stderr)
         return EXIT_COULD_NOT_CHECK
 
     if args.json_path == "-":
@@ -104,7 +130,7 @@ def run_check(args) -> int:
     else:
         print(report_text.terminal(report))
         if target:
-            print(f"\nReport: {target}")
+            print(f"\nReport: {clean(target)}")
     return report.exit_code(args.fail_on)
 
 
@@ -120,11 +146,11 @@ def main(argv: list | None = None) -> int:
         from .speech import Recogniser
 
         try:
-            Recogniser(args.model)
+            name = Recogniser(args.model, args.language).name
         except Exception as error:
-            print(f"film-proofreader: could not get the model: {error}", file=sys.stderr)
+            print(f"film-proofreader: could not get the model: {clean(error)}", file=sys.stderr)
             return EXIT_COULD_NOT_CHECK
-        print(f"Model ready: {args.model}")
+        print(f"Model ready: {clean(name)}")
         return 0
     from .mcp_server import serve
 

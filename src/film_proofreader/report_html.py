@@ -7,7 +7,7 @@ import html
 import os
 
 from . import __version__
-from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Report, span
+from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Report, clean, span
 from .report_text import FOOTER, headline
 
 _CSS = """
@@ -94,7 +94,7 @@ def render(report: Report) -> str:
     name = os.path.basename(report.target)
     state = "wrong" if report.count(LIKELY_WRONG) else (
         "check" if report.count(PLEASE_CHECK) or report.incomplete else "ok")
-    facts = " &middot; ".join(_e(f"{k}: {v}") for k, v in report.facts.items())
+    facts = " &middot; ".join(_e(clean(f"{k}: {v}")) for k, v in report.facts.items())
     out = [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -116,14 +116,14 @@ def render(report: Report) -> str:
     if report.heard or report.screen_texts:
         out.append("<h2>What the checker made of the film</h2>")
     if report.heard:
-        out.append(f"<details><summary>Words heard</summary><p>{_e(' '.join(w.text for w in report.heard))}</p></details>")
+        out.append(f"<details><summary>Words heard</summary><p>{_e(clean(' '.join(w.text for w in report.heard), 20_000))}</p></details>")
     if report.screen_texts:
         out.append("<details><summary>Words read on screen</summary><table>")
         for text in sorted(report.screen_texts, key=lambda t: t.start):
-            out.append(f"<tr><td>{_e(span(text.start, text.end))}</td><td>{_e(text.text)}</td></tr>")
+            out.append(f"<tr><td>{_e(span(text.start, text.end))}</td><td>{_e(clean(text.text))}</td></tr>")
         out.append("</table></details>")
     out.append(
-        f"<footer><p>{_e(FOOTER)}</p><p>Made with film-proofreader {__version__} on this computer. "
-        "Nothing was uploaded.</p></footer></main></body></html>\n"
+        f"<footer><p>{_e(FOOTER)}</p><p>Made with film-proofreader {__version__}"
+        "</p></footer></main></body></html>\n"
     )
     return "".join(out)

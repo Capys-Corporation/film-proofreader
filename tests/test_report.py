@@ -12,7 +12,7 @@ def report(**kwargs):
         Finding("a-wrong", "likely-wrong", "<script>alert(1)</script>", "d", "0:02.0", "a | b", "fix",
                 start=2.0, pictures=[Picture(b"xx")], clips=[Clip(b"yy")]),
     )
-    r.notChecked.append("Something.")
+    r.skip("Something.")
     return r
 
 

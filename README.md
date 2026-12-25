@@ -2,7 +2,7 @@
 
 Watches and listens to a finished short film and tells you where it differs from its script.
 
-It runs on an ordinary computer without a graphics card. It is free, uses no paid AI service and uploads nothing.
+It runs on an ordinary computer without a graphics card. It is free, uses no paid AI service, and sends us nothing.
 
 ![An example report: three things to fix in a made-up lemonade advert](docs/report.png)
 
@@ -24,7 +24,7 @@ You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html) (bo
 ```sh
 git clone https://github.com/Capys-Corporation/film-proofreader
 pip install ./film-proofreader
-film-proofreader models      # downloads the speech model once, about 1.6 GB
+film-proofreader models      # downloads the speech model once, about 490 MB
 ```
 
 ## Use it from the command line
@@ -40,7 +40,7 @@ It prints a short summary and writes `film-proof.html`, one file with the findin
 | `--report PATH`, `--no-report` | where to write the HTML report |
 | `--json PATH` | write JSON (`-` prints it) |
 | `--fail-on please-check` | exit with 1 for anything that needs a look |
-| `--model small` | a smaller, faster and less accurate speech model |
+| `--model large-v3-turbo` | a bigger speech model (about 1.6 GB, slower; we have not measured it) |
 | `--language af` | spoken language, or `auto` (the spelling check is English only) |
 | `--no-speech`, `--no-screen` | skip a check |
 
@@ -91,15 +91,26 @@ Two tools: `check_film` (everything) and `check_file` (only whether the file is 
 ## Use it in GitHub Actions
 
 ```yaml
-- uses: actions/checkout@v7
-- uses: Capys-Corporation/film-proofreader@v0.1.0
-  with:
-    film: advert/film.mp4
-    script: advert/script.txt
-    names: advert/names.txt
+permissions:
+  contents: read
+
+jobs:
+  proofread:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Capys-Corporation/film-proofreader@v0.1.0
+        with:
+          film: advert/film.mp4
+          script: advert/script.txt
+          names: advert/names.txt
 ```
 
-The action installs FFmpeg if it is missing, keeps the speech model between runs, writes a job summary and uploads the report. It needs a Linux runner and no secrets or write permissions. A complete workflow is in [examples/workflow.yml](examples/workflow.yml).
+The action installs FFmpeg if it is missing, keeps the speech model between runs, writes a job summary and uploads the report. **The report holds pieces of the film's sound and picture and the words it heard. GitHub stores it, and in a public project other people can open it, so only check films there that you have the right to share.** Please do not attach reports that show people's faces, voices or private details.
+
+The report is kept for 14 days; `artifact-name: ""` keeps nothing. The action needs a Linux runner and no secrets or write permissions. A complete workflow is in [examples/workflow.yml](examples/workflow.yml).
 
 ## What the levels mean
 
@@ -126,9 +137,17 @@ Measured results, including what it missed, are in [docs/ACCURACY.md](docs/ACCUR
 
 ## Privacy
 
-Your film, script and names file stay on your computer. The tool makes no network requests while checking, with one exception: the first time, the speech model is downloaded from Hugging Face. After `film-proofreader models` it works offline. The HTML report contains pieces of your sound and picture, so share it as carefully as the film.
+When you run it yourself, your film, script and names file stay on your computer. The tool makes no network requests while checking, with one exception: the first time, the speech model is downloaded from Hugging Face. After `film-proofreader models` it works offline. The HTML report contains pieces of your sound and picture, so share it as carefully as the film.
 
 The speech recogniser is never shown your script, so it cannot "hear" words just because you expected them.
+
+### What is checked about the download
+
+The two default models (`small.en` for English, `small` for other languages) are fetched over https from one fixed revision on Hugging Face. Each file must have the size and SHA-256 fingerprint written in [models.py](src/film_proofreader/models.py), or nothing is kept. Any other `--model` name is downloaded by faster-whisper, over https but without these two checks.
+
+## Hostile files
+
+A film, a script or a file name from a stranger is treated as data. Control and text-direction signs are removed from everything the tool prints, only local film and sound formats are opened (no playlists, no network addresses), and in GitHub Actions the check cannot issue runner commands. The video decoding itself is done by your FFmpeg, so keep it up to date.
 
 ## Developing
 

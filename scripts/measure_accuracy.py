@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tests"))
 from scenarios import EXPECTED, cases, names_text, script_text, voice  # noqa: E402
 
 from film_proofreader.runner import Options, check  # noqa: E402
-from film_proofreader.speech import DEFAULT_MODEL  # noqa: E402
+from film_proofreader.models import default_model  # noqa: E402
 
 SPOKEN = {"clean", "missing-sentence", "swapped-word", "wrong-name", "repeated-sentence",
           "added-sentence", "cut-off-ending", "zeroed-half"}
@@ -106,7 +106,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", nargs="?", default="out/accuracy")
     parser.add_argument("stories", nargs="*")
     parser.add_argument("--summary", action="store_true")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", default=default_model("en"))
     parser.add_argument("--speech-only", action="store_true")
     parser.add_argument("--screen-only", action="store_true")
     args = parser.parse_intermixed_args()

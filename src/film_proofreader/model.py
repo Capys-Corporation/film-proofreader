@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime as _dt
+import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from . import __version__
@@ -15,6 +17,23 @@ LEVELS = (LIKELY_WRONG, PLEASE_CHECK, NOTE)
 EXIT_OK = 0
 EXIT_WRONG = 1
 EXIT_COULD_NOT_CHECK = 2
+
+# control, format (text direction), unpaired surrogates and line separators
+_UNSAFE = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+
+
+def clean(text, limit: int = 600) -> str:
+    """Make words from a film, a script or a file name safe to print.
+
+    The result is one line without control or text-direction signs, and without
+    the marks that a CI runner reads as commands.
+    """
+    text = "".join(" " if unicodedata.category(c) in _UNSAFE else c for c in str(text))
+    text = " ".join(text.split())
+    text = re.sub(r":{2,}", ":", text)
+    while "##[" in text:
+        text = text.replace("##[", "## [")
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 @dataclass
@@ -43,6 +62,12 @@ class Finding:
     start: float = field(default=-1.0, compare=False)
     pictures: list = field(default_factory=list, compare=False, repr=False)
     clips: list = field(default_factory=list, compare=False, repr=False)
+
+    def __post_init__(self):
+        for name in ("id", "title", "detail", "where", "evidence", "howToFix"):
+            setattr(self, name, clean(getattr(self, name)))
+        for item in [*self.pictures, *self.clips]:
+            item.caption = clean(item.caption)
 
     def to_dict(self) -> dict:
         return {
@@ -85,8 +110,15 @@ class Report:
     heard: list = field(default_factory=list)
     screen_texts: list = field(default_factory=list)
 
+    def __post_init__(self):
+        self.target = clean(self.target)
+
     def add(self, *findings: Finding) -> None:
         self.findings.extend(findings)
+
+    def skip(self, what: str) -> None:
+        """Record something that was not checked."""
+        self.notChecked.append(clean(what))
 
     def sorted_findings(self) -> list:
         return sorted(self.findings, key=lambda f: (LEVELS.index(f.level), f.start))

@@ -10,7 +10,8 @@ from . import media as media_tools
 from .model import NOTE, Finding, Report
 from .names import parse_names
 from .script import Script, parse_script
-from .speech import DEFAULT_MODEL, Recogniser, level_db
+from .models import default_model
+from .speech import Recogniser, level_db
 from .spoken import Comparison, cut_at_end, names_without_script
 
 
@@ -20,7 +21,7 @@ class CannotCheck(RuntimeError):
 
 @dataclass
 class Options:
-    model: str = DEFAULT_MODEL
+    model: str = ""  # empty: chosen from the language
     language: str = "en"
     speech: bool = True
     screen: bool = True
@@ -50,10 +51,13 @@ def check(film: str, script_text: str | None = None, names_text: str | None = No
     if os.path.getsize(film) == 0:
         raise CannotCheck(f"the file is empty: {film}")
 
-    script: Script | None = parse_script(script_text) if script_text is not None else None
+    try:
+        script: Script | None = parse_script(script_text) if script_text is not None else None
+        names = parse_names(names_text) if names_text else []
+    except ValueError as error:
+        raise CannotCheck(str(error)) from error
     if script is not None and not script.words and not script.screen_lines:
         raise CannotCheck("the script has no words in it")
-    names = parse_names(names_text) if names_text else []
     report = Report(target=film)
 
     say("checking the file")
@@ -64,7 +68,7 @@ def check(film: str, script_text: str | None = None, names_text: str | None = No
     report.add(*findings)
     if info.error:
         report.incomplete = True
-        report.notChecked.append("Speech and on-screen words: the file could not be opened.")
+        report.skip("Speech and on-screen words: the file could not be opened.")
         return report
 
     if info.duration:
@@ -76,14 +80,14 @@ def check(film: str, script_text: str | None = None, names_text: str | None = No
     _check_screen(report, info, script, names, options, say)
 
     if script is None:
-        report.notChecked.append(
+        report.skip(
             "Words against a script: no script was given, so missing, changed or repeated "
             "lines cannot be noticed."
         )
     if not names:
-        report.notChecked.append("Names and web addresses: no names file was given.")
-    report.notChecked.append("Pronunciation: only your ears can judge how a word is said.")
-    report.notChecked.append(
+        report.skip("Names and web addresses: no names file was given.")
+    report.skip("Pronunciation: only your ears can judge how a word is said.")
+    report.skip(
         "Loudness, flashing, black or frozen pictures and platform safe areas: use a tool made "
         "for those."
     )
@@ -93,7 +97,7 @@ def check(film: str, script_text: str | None = None, names_text: str | None = No
 def _check_speech(report, info, script, names, options, say) -> None:
     wants_words = script is not None and bool(script.words)
     if not options.speech:
-        report.notChecked.append("Spoken words: switched off.")
+        report.skip("Spoken words: switched off.")
         return
     if info.audio is None:
         if wants_words:
@@ -102,14 +106,14 @@ def _check_speech(report, info, script, names, options, say) -> None:
                 detail="The script has spoken words, but the file has no sound track.",
                 howToFix="Export the film again with its voice track.", start=0.0,
             ))
-        report.notChecked.append("Spoken words: the film has no sound track.")
+        report.skip("Spoken words: the film has no sound track.")
         return
 
     say("listening")
     audio = media_tools.read_audio(info.path)
     if audio.size == 0:
         report.incomplete = True
-        report.notChecked.append("Spoken words: the sound could not be decoded.")
+        report.skip("Spoken words: the sound could not be decoded.")
         return
     if level_db(audio) < -60:
         report.add(Finding(
@@ -118,19 +122,20 @@ def _check_speech(report, info, script, names, options, say) -> None:
             detail="There is a sound track but nothing can be heard on it.",
             howToFix="Check the audio tracks of the edit and export again.", start=0.0,
         ))
-        report.notChecked.append("Spoken words: the sound track is silent.")
+        report.skip("Spoken words: the sound track is silent.")
         return
     try:
-        say(f"loading the speech model ({options.model})")
-        recogniser = Recogniser(options.model, options.language, options.threads)
+        model = options.model or default_model(options.language)
+        say(f"loading the speech model ({model})")
+        recogniser = Recogniser(model, options.language, options.threads)
         say("listening")
         heard = recogniser.words(audio)
     except Exception as error:  # a missing model must not hide the other checks
         report.incomplete = True
-        report.notChecked.append(f"Spoken words: the speech model could not run ({error}).")
+        report.skip(f"Spoken words: the speech model could not run ({error}).")
         return
     report.heard = heard
-    report.facts["speech model"] = options.model
+    report.facts["speech model"] = os.path.basename(os.path.normpath(model))
 
     if wants_words:
         def relisten(start, end):
@@ -154,10 +159,10 @@ def _check_speech(report, info, script, names, options, say) -> None:
 
 def _check_screen(report, info, script, names, options, say) -> None:
     if not options.screen:
-        report.notChecked.append("On-screen words: switched off.")
+        report.skip("On-screen words: switched off.")
         return
     if info.video is None:
-        report.notChecked.append("On-screen words: the file has no picture.")
+        report.skip("On-screen words: the file has no picture.")
         return
     try:
         from .screen import read_screen
@@ -166,7 +171,7 @@ def _check_screen(report, info, script, names, options, say) -> None:
         texts, _ = read_screen(info.path, info.video.width, info.video.height, progress=say)
     except Exception as error:
         report.incomplete = True
-        report.notChecked.append(f"On-screen words: the text reader could not run ({error}).")
+        report.skip(f"On-screen words: the text reader could not run ({error}).")
         return
     report.screen_texts = texts
     report.add(*onscreen.check(texts, script, names))

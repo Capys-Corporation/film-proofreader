@@ -17,9 +17,9 @@ inputs:
     required: false
     default: ""
   model:
-    description: Whisper model used for listening.
+    description: Whisper model used for listening. Empty means small.en for English, else small.
     required: false
-    default: large-v3-turbo
+    default: ""
   language:
     description: Spoken language, or auto.
     required: false
@@ -29,7 +29,9 @@ inputs:
     required: false
     default: likely-wrong
   artifact-name:
-    description: Name of the uploaded report. Change it if you check several films in one job.
+    description: >-
+      Name of the uploaded report, kept for 14 days. Change it if you check several films in
+      one job. Set it to "" to keep nothing.
     required: false
     default: film-proof-report
 
@@ -70,8 +72,10 @@ runs:
     - name: Keep the speech model between runs
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/huggingface/hub
-        key: film-proofreader-model-${{ inputs.model }}
+        path: |
+          ~/.cache/film-proofreader
+          ~/.cache/huggingface/hub
+        key: film-proofreader-model-${{ inputs.model }}-${{ inputs.language }}
 
     - name: Check the film
       id: check
@@ -84,23 +88,31 @@ runs:
         SPOKEN_LANGUAGE: ${{ inputs.language }}
         FAIL_ON: ${{ inputs.fail-on }}
       run: |
-        folder="$(mktemp -d "$RUNNER_TEMP/film-proof.XXXXXX")"
+        folder="$RUNNER_TEMP/film-proof"
+        rm -rf -- "$folder"  # never upload an older report as this one
+        mkdir -p -- "$folder"
         args=(check --report "$folder/report.html" --json "$folder/report.json"
               --summary-markdown "$GITHUB_STEP_SUMMARY" --model="$MODEL"
               --language="$SPOKEN_LANGUAGE" --fail-on="$FAIL_ON")
         if [ -n "$SCRIPT" ]; then args+=(--script="$SCRIPT"); fi
         if [ -n "$NAMES" ]; then args+=(--names="$NAMES"); fi
         code=0
+        # the output holds words from the film: none of it may act as a runner command
+        token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        echo "::stop-commands::$token"
         "$RUNNER_TEMP/film-proofreader/bin/film-proofreader" "${args[@]}" -- "$FILM" || code=$?
+        echo "::$token::"
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         echo "folder=$folder" >> "$GITHUB_OUTPUT"
 
     - name: Upload the report
+      if: inputs.artifact-name != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}
         path: ${{ steps.check.outputs.folder }}
         if-no-files-found: ignore
+        retention-days: 14
 
     - name: Result
       shell: bash

@@ -158,7 +158,8 @@ def check_file(path: str, info=None) -> tuple:
             id="file-unreadable",
             level=LIKELY_WRONG,
             title="The file cannot be read",
-            detail="No player or checker can open it: it is damaged, unfinished or not a film.",
+            detail="No player or checker can open it: it is damaged, unfinished, a playlist "
+                   "or not a film.",
             evidence=info.error,
             howToFix="Export the film again and let the export finish.",
             start=0.0,

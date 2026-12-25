@@ -41,7 +41,9 @@ class Name:
 def parse_names(source: str) -> list:
     names = []
     for line in source.splitlines():
-        line = line.strip().lstrip("\ufeff")
+        if len(names) == 200:
+            raise ValueError("the names file has more than 200 names")
+        line = line[:500].strip().lstrip("\ufeff")
         if not line or line.startswith("#"):
             continue
         head, *rest = [part.strip() for part in line.split("|")]

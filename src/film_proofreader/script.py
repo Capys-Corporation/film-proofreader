@@ -16,7 +16,10 @@ from .text import join_big_numbers
 
 _SCREEN = re.compile(r"^\s*(?:on[ -]?screen(?:\s+text)?|screen|super|title card)\s*:\s*(.*)$", re.I)
 _SPEAKER = re.compile(r"^\s*(?:[A-Z][A-Z0-9 .'&-]{0,28}|Narrator|Voice[ -]?over|Voice|VO)\s*:\s+")
-_DIRECTION = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+# No bracket inside a bracket: this keeps a line of a million "[" quick to read.
+_DIRECTION = re.compile(r"\[[^\[\]]*\]|\([^()]*\)")
+MAX_WORDS = 5000
+MAX_SCREEN_LINES = 200
 
 
 @dataclass
@@ -39,7 +42,7 @@ def _from_subtitles(source: str) -> str:
         lines = block.split("\n")
         for i, line in enumerate(lines):
             if _TIMING.match(line):
-                words.extend(re.sub(r"<[^>]*>|\{[^}]*\}", "", text).strip() for text in lines[i + 1:])
+                words.extend(re.sub(r"<[^<>]*>|\{[^{}]*\}", "", text).strip() for text in lines[i + 1:])
                 break
     return " ".join(w for w in words if w)
 
@@ -55,16 +58,18 @@ def parse_script(source: str) -> Script:
             continue
         screen = _SCREEN.match(line)
         if screen:
-            if screen.group(1).strip():
-                script.screen_lines.append(screen.group(1).strip().strip('"'))
+            if screen.group(1).strip() and len(script.screen_lines) < MAX_SCREEN_LINES:
+                script.screen_lines.append(screen.group(1).strip().strip('"')[:300])
             continue
         line = _DIRECTION.sub(" ", line)
         line = _SPEAKER.sub("", line)
         line = join_big_numbers(line.replace("**", "").replace("__", ""))
         for sentence in re.split(r"(?<=[.!?\u2026])[\"'\u201d\u2019]?\s+", line.strip()):
-            words = [w for w in re.split(r"[\s\u2013\u2014]+", sentence) if re.search(r"[\w&%]", w)]
+            words = [w[:200] for w in re.split(r"[\s\u2013\u2014]+", sentence) if re.search(r"[\w&%]", w)]
             if not words:
                 continue
+            if len(script.words) + len(words) > MAX_WORDS:
+                raise ValueError(f"the script is longer than {MAX_WORDS} words; this tool is for short films")
             script.words.extend(words)
             script.sentence.extend([number] * len(words))
             number += 1

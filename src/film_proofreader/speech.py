@@ -13,9 +13,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import models
 from .media import SAMPLE_RATE
-
-DEFAULT_MODEL = "large-v3-turbo"
 
 
 @dataclass
@@ -38,11 +37,16 @@ def _quiet_libraries() -> None:
 
 
 class Recogniser:
-    def __init__(self, model: str = DEFAULT_MODEL, language: str = "en", threads: int = 0):
+    def __init__(self, model: str = "", language: str = "en", threads: int = 0):
         _quiet_libraries()
         from faster_whisper import WhisperModel
 
         self.language = None if language == "auto" else language
+        self.name = model or models.default_model(language)
+        if self.name in models.KNOWN:
+            model = str(models.ensure(self.name))  # our own copy, fingerprint checked
+        else:
+            model = self.name
         threads = threads or os.cpu_count() or 4
         options = dict(device="cpu", compute_type="int8", cpu_threads=threads)
         try:

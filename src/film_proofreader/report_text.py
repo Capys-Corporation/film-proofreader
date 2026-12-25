@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import textwrap
 
 from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Report
@@ -48,7 +49,8 @@ def terminal(report: Report) -> str:
 
 def _cell(text: str) -> str:
     """Text from a film or a script, made safe for a Markdown table cell."""
-    for char in "\\`*_[]<>|#!":
+    text = html.escape(text, quote=False)
+    for char in "\\`*_[]|#!~":
         text = text.replace(char, "\\" + char)
     return " ".join(text.split())
 

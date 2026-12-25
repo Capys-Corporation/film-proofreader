@@ -354,7 +354,7 @@ def tokens(words: list) -> list:
             if (out and out[-1].canon.isdigit()) or digits_follow:
                 value = "0"
         value = canon_word(value)
-        if value.isdigit() and out and out[-1].canon.isdigit():
+        if value.isdigit() and out and out[-1].canon.isdigit() and len(out[-1].canon) < 40:
             out[-1] = Tok(out[-1].canon + value, out[-1].src, last)
             continue
         out.append(Tok(value, first, last))
