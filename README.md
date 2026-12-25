@@ -112,6 +112,16 @@ The action installs FFmpeg if it is missing, keeps the speech model between runs
 
 The report is kept for 14 days; `artifact-name: ""` keeps nothing. The action needs a Linux runner and no secrets or write permissions. A complete workflow is in [examples/workflow.yml](examples/workflow.yml).
 
+## What it judges, and what it only notes
+
+Films are full of lettering that is not a caption: a page someone is holding, a shop sign, an app screen. The text reader often gets it wrong, so **spelling, names and prices are judged only on lettering that behaves like a caption or title**: large enough, level, staying in one place, read the same way for at least 0.6 seconds, not cut off by the edge and not one line of a full page. All other lettering is counted and listed in one note, and under "not checked". A real spelling mistake there will not be reported as a finding.
+
+**Too brief** means a caption or title shows for less time than reading it at 20 characters a second, or less than 0.8 seconds. A subtitle of words the voice is saying at that moment is never reported.
+
+**Small speech differences** (one short common word, or words that sound alike) are gathered into one finding with a sound clip each. Names, numbers, prices, addresses and whole lines that are missing stay findings of their own. If very little of the script is heard at all, you get one finding saying so.
+
+**Likely wrong** is kept for cases where little else could explain it: a damaged file, a run of words missing, added or changed where everything around it matches, or a misspelling one letter from your word in large, steady lettering.
+
 ## What the levels mean
 
 | Level | Meaning | Typical cases |
@@ -128,7 +138,6 @@ Please read these before you trust it.
 - Speech recognition is weaker on African accents than on American and British ones, and weaker still on names. Expect more "please check" there. There is no measured figure for South African English.
 - Singing, loud music and people talking over each other cause extra or missing words.
 - Fancy, moving, small or low-contrast lettering is misread or not seen at all. Text on signs inside your footage is read too.
-- Where the picture holds a whole page or screen full of text (a document, an app), odd words are gathered into one note instead of being listed one by one, so a real spelling mistake there can sit in that note. A word cut off by the edge of the picture is not judged.
 - Text on screen for less than about half a second may not be read at all.
 - The spelling check is English only. It cannot see a wrong word that is spelt correctly ("form" for "from") unless your script has the line.
 - It checks what was said and shown, not whether it is true.
