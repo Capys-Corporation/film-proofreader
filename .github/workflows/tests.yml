@@ -28,3 +28,33 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends ffmpeg fonts-dejavu-core
       - run: pip install -e ".[test]"
       - run: python -m pytest -q
+
+  action:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the example film, with three planted faults
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg fonts-dejavu-core python3-numpy
+          python3 scripts/make_example.py "$RUNNER_TEMP/example"
+          mkdir film && cp "$RUNNER_TEMP/example/lemon-wagon.mp4" film/
+      - id: proof
+        uses: ./
+        continue-on-error: true
+        with:
+          film: film/lemon-wagon.mp4
+          script: examples/script.txt
+          names: examples/names.txt
+      - name: The planted faults are found
+        env:
+          CODE: ${{ steps.proof.outputs.exit-code }}
+          REPORT: ${{ steps.proof.outputs.report }}
+        run: |
+          test "$CODE" = 1
+          for found in words-missing name-misspelt-on-screen screen-word-differs-from-script; do
+            grep -q "\"$found\"" "$REPORT/report.json" || { echo "not found: $found"; exit 1; }
+          done
