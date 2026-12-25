@@ -182,3 +182,41 @@ def test_brief_text_that_the_voice_is_saying_is_left_alone():
     page = on_screen("Offer ends this Friday", start=2.0, end=2.4)
     page.background = True
     assert [f for f in check(page, script=None) if f.level != "note"] == []
+
+
+# subtitles that show over a page, a sign or an app screen
+
+
+def over_a_page(text, **kwargs):
+    shown = on_screen(text, **kwargs)
+    shown.background = True
+    return shown
+
+
+def test_a_misspelt_subtitle_over_a_page_is_judged_when_the_voice_says_it():
+    from helpers import words
+
+    subtitle = over_a_page("Fresh lemonade delivred on Saturday", start=2.0, end=4.0)
+    heard = words("Fresh lemonade delivered on Saturday.", start=2.0)
+    found = onscreen.check([subtitle], SCRIPT, NAMES, heard)
+    assert "screen-word-differs-from-script" in [f.id for f in found]
+
+
+def test_a_misspelt_subtitle_over_a_page_is_judged_when_it_sits_where_the_subtitles_sit():
+    clean = [on_screen(t, start=s, end=s + 2) for s, t in
+             ((0, "Fresh lemonade"), (3, "Large cups"), (6, "Open on Sunday"))]
+    subtitle = over_a_page("delivred cold", start=9.0, end=11.0)
+    found = check(*clean, subtitle)
+    assert "screen-word-differs-from-script" in [f.id for f in found]
+
+
+def test_a_line_of_a_page_elsewhere_in_the_picture_is_still_only_noted():
+    clean = [on_screen(t, start=s, end=s + 2) for s, t in
+             ((0, "Fresh lemonade"), (3, "Large cups"), (6, "Open on Sunday"))]
+    line = over_a_page("delivred cold", start=9.0, end=11.0, y=500)
+    assert ids(check(*clean, line)) == [("lettering-not-judged", "note")]
+
+
+def test_lines_of_one_page_shown_together_do_not_make_each_other_subtitles():
+    lines = [over_a_page(t, y=100.0) for t in ("delivred cold", "Large cups", "Open", "Sunday")]
+    assert ids(check(*lines)) == [("lettering-not-judged", "note")]

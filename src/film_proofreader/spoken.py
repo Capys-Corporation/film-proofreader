@@ -199,14 +199,18 @@ def _once_for_each_name(findings: list) -> list:
 class Comparison:
     def __init__(self, script, heard: list, names: list, audio=None, relisten=None):
         """`relisten(start, end)` returns words for that stretch, or None."""
-        self.script, self.heard, self.names = script, heard, names
+        self.script, self.names = script, names
         self.audio, self.relisten = audio, relisten
         self.script_toks = _use_accepted_forms(tokens(script.words), names)
-        self.heard_toks = _use_accepted_forms(tokens([w.text for w in heard]), names)
         self.s = [t.canon for t in self.script_toks]
+        self._line_up(heard)
+        self.end = (audio.size / SAMPLE_RATE) if audio is not None else (heard[-1].end if heard else 0.0)
+
+    def _line_up(self, heard: list) -> None:
+        self.heard = heard
+        self.heard_toks = _use_accepted_forms(tokens([w.text for w in heard]), self.names)
         self.h = [t.canon for t in self.heard_toks]
         self.ops = align(self.s, self.h)
-        self.end = (audio.size / SAMPLE_RATE) if audio is not None else (heard[-1].end if heard else 0.0)
 
     # -- times ----------------------------------------------------------
     def _heard_time(self, j1: int, j2: int):
@@ -234,18 +238,56 @@ class Comparison:
                 return True
         return False
 
-    def _heard_on_second_listen(self, i1: int, i2: int, j1: int) -> bool:
-        if self.relisten is None:
-            return False
+    # -- a second listen ------------------------------------------------
+    def _listen_again(self) -> None:
+        """Listen once more where whole lines are missing, and add what is heard there.
+
+        The words are added, not just counted, so a difference inside such a
+        passage is still found.
+        """
+        tried: set = set()
+        for _ in range(6):
+            for g in differences(self.ops, self.s, self.h):
+                key = (g.i1, g.i2)
+                if g.j1 != g.j2 or key in tried:
+                    continue
+                if g.i2 - g.i1 < 4 and not self._whole_sentence(g.i1, g.i2):
+                    continue
+                tried.add(key)
+                words = self._second_listen(g.i1, g.i2, g.j1)
+                if words:
+                    at = self.heard_toks[g.j1].src if g.j1 < len(self.heard_toks) else len(self.heard)
+                    self._line_up([*self.heard[:at], *words, *self.heard[at:]])
+                    break
+            else:
+                return
+
+    def _second_listen(self, i1: int, i2: int, j1: int) -> list:
+        """The words heard there, from the first to the last that the script has.
+
+        What comes before and after is left out: it is either already known, or
+        one of the phrases a recogniser makes up in music and silence.
+        """
         start, end = self._gap_time(j1)
         words = self.relisten(max(0.0, start - 2.0), min(self.end, end + 2.0))
         if not words:
-            return False
-        again = [t.canon for t in _use_accepted_forms(tokens([w.text for w in words]), self.names)]
+            return []
+        again = _use_accepted_forms(tokens([w.text for w in words]), self.names)
         wanted = self.s[i1:i2]
-        ops = align(wanted, again)
-        found = sum(op.i2 - op.i1 for op in ops if op.kind == "match")
-        return found >= max(1, round(0.75 * len(wanted)))
+        matches = [op for op in align(wanted, [t.canon for t in again]) if op.kind == "match"]
+        found = sum(op.i2 - op.i1 for op in matches)
+        if not found:
+            return []
+        first, last = matches[0].j1, matches[-1].j2 - 1
+        most = found >= round(0.75 * len(wanted))
+        a_good_part = found >= max(4, 0.4 * len(wanted)) and found >= 0.6 * (last - first + 1)
+        if not (most or a_good_part):
+            return []
+        out = []
+        for word in words[again[first].src:again[last].src_end + 1]:
+            begins = min(max(word.start, start), end)
+            out.append(replace(word, start=begins, end=min(max(word.end, begins), end)))
+        return out
 
     # -- findings -------------------------------------------------------
     def findings(self) -> list:
@@ -259,6 +301,8 @@ class Comparison:
                 howToFix="Check that the voice track is in the export and loud enough to follow.",
                 start=0.0,
             )]
+        if self.relisten is not None:
+            self._listen_again()
         out: list = []
         spans = _name_spans(self.s, self.names)
         groups = differences(self.ops, self.s, self.h)
@@ -367,8 +411,6 @@ class Comparison:
 
         if not heard_part:
             many = len(script_part) >= 4 or self._whole_sentence(g.i1, g.i2)
-            if many and self._heard_on_second_listen(g.i1, g.i2, g.j1):
-                return None
             return make(
                 "words-missing",
                 LIKELY_WRONG if many else PLEASE_CHECK,

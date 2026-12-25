@@ -109,3 +109,61 @@ def test_names_are_checked_without_a_script():
     found = names_without_script(words("welcome to the lemon wagons stall for lemon juice"), NAMES)
     assert ids(found) == [("name-heard-differently", "please-check")]
     assert names_without_script(words("welcome to lemon wagon"), NAMES) == []
+
+
+LONG = (
+    "Good morning from Lemon Wagon. We squeeze every glass while you wait. "
+    "Bring the whole family on Saturday. A large cup is only R20. Lemon Wagon is open until "
+    "sunset. Come and say hello."
+)
+
+
+def compare_with_second_listen(second, start, first="Good morning from Lemon Wagon."):
+    """The first listen stops early; the second one hears the rest."""
+    heard = words(first)
+    audio = np.zeros(int(20 * SAMPLE_RATE), dtype=np.float32)
+    calls = []
+
+    def relisten(a, b):
+        calls.append((a, b))
+        return [w for w in words(second, start=start) if a <= w.start and w.end <= b]
+
+    comparison = Comparison(parse_script(LONG), heard, NAMES, audio, relisten)
+    return comparison, comparison.findings(), calls
+
+
+REST = LONG.split("Wagon. ", 1)[1]
+
+
+def test_a_second_listen_that_hears_everything_leaves_nothing_to_report():
+    _, found, _ = compare_with_second_listen(REST, 2.5)
+    assert problems(found) == []
+
+
+def test_a_wrong_name_in_a_passage_heard_on_the_second_listen_is_reported():
+    said = REST.replace("Lemon Wagon is open", "Orange Cart is open")
+    _, found, _ = compare_with_second_listen(said, 2.5)
+    assert problems(found) == [("name-heard-differently", "please-check")]
+    assert "Orange Cart" in next(f for f in found if f.level != "note").evidence
+
+
+def test_a_line_missing_from_a_passage_heard_on_the_second_listen_is_reported():
+    said = REST.replace("A large cup is only R20. ", "")
+    _, found, _ = compare_with_second_listen(said, 2.5)
+    assert [i for i, _ in problems(found)] == ["words-missing"]
+    evidence = next(f for f in found if f.id == "words-missing").evidence
+    assert "A large cup is only R20." in evidence and "Saturday" not in evidence
+
+
+def test_words_the_second_listen_invents_at_its_edges_are_not_reported():
+    _, found, _ = compare_with_second_listen(REST + " Thanks for watching!", 2.5)
+    assert problems(found) == []
+
+
+def test_words_from_the_second_listen_are_kept_for_the_other_checks():
+    comparison, _, calls = compare_with_second_listen(REST, 2.5)
+    text = " ".join(w.text for w in comparison.heard)
+    assert "squeeze every glass" in text and text.count("Lemon Wagon") == 2
+    times = [w.start for w in comparison.heard]
+    assert times == sorted(times)
+    assert len(calls) < 6

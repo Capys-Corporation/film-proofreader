@@ -70,6 +70,35 @@ def spoken_at(text, heard: list, script_canon: str = "", share: float = 0.6) -> 
     return matched >= share * len(shown)
 
 
+def _sits_with(text, other) -> bool:
+    """Two lines of about one size, centred on the same spot at different times."""
+    if other.start < text.end and text.start < other.end:
+        return False
+    tall, tall_other = text.box[3] - text.box[1], other.box[3] - other.box[1]
+    size = min(tall, tall_other)
+    return (size > 0.7 * max(tall, tall_other)
+            and abs(text.box[0] + text.box[2] - other.box[0] - other.box[2]) <= size
+            and abs(text.box[1] + text.box[3] - other.box[1] - other.box[3]) <= 0.8 * size)
+
+
+def find_subtitles(texts: list, heard: list) -> list:
+    """Subtitles that show over a page, a sign or an app screen are not part of it.
+
+    Such a line is what the voice says at that moment, or it sits exactly where
+    three or more other captions of the film sit.
+    """
+    captions = [t for t in texts if judged(t)]
+    out = []
+    for text in texts:
+        if text.background:
+            said = bool(heard) and len(canon_list(text.text)) >= 3 and spoken_at(text, heard)
+            in_place = {squash(c.text) for c in captions if _sits_with(text, c)} - {squash(text.text)}
+            if said or len(in_place) >= 3:
+                text = replace(text, background=False)
+        out.append(text)
+    return out
+
+
 def _picture(text) -> list:
     return [Picture(text.crop, caption=f"on screen {span(text.start, text.end)}")] if text.crop else []
 
@@ -427,6 +456,7 @@ def _not_judged(pieces: list, doubts: list) -> Finding:
 def check(texts: list, script=None, names: list | None = None, heard: list = ()) -> list:
     names = names or []
     heard = list(heard)
+    texts = find_subtitles(texts, heard)
     script_words = _script_words(script)
     name_parts = {plain(w) for n in names for v in [n.text, *n.also] for w in _WORD.findall(v)}
     wanted_prices = _script_prices(script) if script else set()

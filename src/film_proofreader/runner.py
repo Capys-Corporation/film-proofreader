@@ -142,7 +142,9 @@ def _check_speech(report, info, script, names, options, say) -> None:
             piece = audio[int(start * media_tools.SAMPLE_RATE):int(end * media_tools.SAMPLE_RATE)]
             return recogniser.words(piece, vad=False, offset=start)
 
-        report.add(*Comparison(script, heard, names, audio, relisten).findings())
+        comparison = Comparison(script, heard, names, audio, relisten)
+        report.add(*comparison.findings())
+        report.heard = comparison.heard  # with what the second listen added
     else:
         if names:
             report.add(*names_without_script(heard, names, audio))
