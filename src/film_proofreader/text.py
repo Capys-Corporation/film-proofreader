@@ -239,6 +239,12 @@ def _expand(words: list) -> list:
             merged[-1] = ("percent", merged[-1][1])
             continue
         merged.append((part, index))
+    # "R3 million" is said "three million rand": the unit goes after the scale.
+    for i in range(1, len(merged) - 1):
+        unit, after = merged[i], merged[i + 1]
+        if unit[0] in ("rand", "dollar", "pound", "euro") and merged[i - 1][0].isdigit() \
+                and (after[0] in SCALES or after[0] == "hundred"):
+            merged[i], merged[i + 1] = after, unit
     return merged
 
 
@@ -274,6 +280,11 @@ def _combine_numbers(parts: list) -> list:
             i += 1
             continue
         if word == "and" and active and previous in ("hundred", "scale") and (nxt in UNITS or nxt in TENS or nxt in ORDINALS):
+            i += 1
+            continue
+        if word.isdigit() and len(word) <= 3 and (nxt in SCALES or nxt == "hundred"):
+            flush()
+            current, first, last, active, previous = int(word), index, index, True, "teen"
             i += 1
             continue
         if not _is_number_word(word_as_number):
@@ -336,9 +347,11 @@ def tokens(words: list) -> list:
     combined = _combine_numbers(_expand(words))
     out: list = []
     for i, (value, first, last) in enumerate(combined):
-        if value in ("oh", "o") and out and out[-1].canon.isdigit():
-            following = combined[i + 1][0] if i + 1 < len(combined) else ""
-            if following.isdigit() or following in ("oh", "o"):
+        if value in ("oh", "o"):
+            # "oh" is a nought inside a number that is read out digit by digit
+            after = [c[0] for c in combined[i + 1:i + 3]]
+            digits_follow = len(after) == 2 and all(a.isdigit() or a in ("oh", "o") for a in after)
+            if (out and out[-1].canon.isdigit()) or digits_follow:
                 value = "0"
         value = canon_word(value)
         if value.isdigit() and out and out[-1].canon.isdigit():

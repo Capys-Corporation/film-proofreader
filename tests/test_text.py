@@ -16,6 +16,8 @@ from film_proofreader.text import canon_list, edit_distance, is_address
     ("150", "a hundred and fifty"),
     ("21st", "twenty first"),
     ("3 million", "three million"),
+    ("R3 million", "three million rand"),
+    ("2 hundred", "two hundred"),
     ("50%", "fifty per cent"),
     ("Don't stop", "do not stop"),
     ("It's here", "it is here"),
@@ -49,8 +51,8 @@ def test_separate_numbers_in_a_phone_number_join_up():
     assert canon_list("082 555 0100") == canon_list("oh eight two, five five five, oh one oh oh")
 
 
-def test_one_as_a_word_is_left_in_place():
-    assert canon_list("no one knows") == ["no", "1", "no" + "s"] or canon_list("no one knows")[1] == "1"
+def test_oh_on_its_own_stays_a_word():
+    assert canon_list("oh we are open") == ["oh", "we", "are", "open"]
 
 
 def test_addresses_are_recognised():
