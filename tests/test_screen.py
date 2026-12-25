@@ -65,9 +65,10 @@ def test_a_misspelt_name_is_likely_wrong_when_read_steadily():
     assert ids(check(on_screen("Lemon Wagom"))) == [("name-misspelt-on-screen", "likely-wrong")]
 
 
-def test_an_unsteady_reading_of_a_name_is_only_please_check():
+def test_an_unsteady_reading_of_a_name_is_only_noted():
     found = check(on_screen("Lemon Wagom", score=0.75, readings=1, end=1.4))
-    assert [f.level for f in found if f.id == "name-misspelt-on-screen"] == ["please-check"]
+    assert ids(found) == [("lettering-not-judged", "note")]
+    assert "Wagom" in found[0].evidence
 
 
 def test_look_alike_characters_are_not_a_fault():
@@ -159,25 +160,25 @@ def test_odd_words_on_a_printed_page_become_one_note():
     for text in texts:
         text.background = True
     found = check(*texts)
-    assert ids(found) == [("odd-words-in-dense-text", "note")]
+    assert ids(found) == [("lettering-not-judged", "note")]
     assert "delivred" in found[0].evidence and "Saturdy" in found[0].evidence
 
 
-def test_a_name_on_a_printed_page_is_never_likely_wrong():
+def test_a_name_on_a_printed_page_is_only_noted():
     text = on_screen("Lemon Wagom")
     text.background = True
-    assert ids(check(text)) == [("name-misspelt-on-screen", "please-check")]
+    assert ids(check(text)) == [("lettering-not-judged", "note")]
 
 
 def test_a_word_cut_by_the_edge_is_not_a_misspelling():
     text = on_screen("elivered on Saturd")
     text.cut_left = text.cut_right = True
-    assert check(text) == []
+    assert ids(check(text)) == [("lettering-not-judged", "note")]
 
 
 def test_brief_text_that_the_voice_is_saying_is_left_alone():
     caption = on_screen("Fresh lemonade delivered on", start=2.0, end=2.4)
-    assert check(caption) == []
+    assert [f for f in check(caption) if f.level != "note"] == []
     page = on_screen("Offer ends this Friday", start=2.0, end=2.4)
     page.background = True
-    assert check(page, script=None) == []
+    assert [f for f in check(page, script=None) if f.level != "note"] == []

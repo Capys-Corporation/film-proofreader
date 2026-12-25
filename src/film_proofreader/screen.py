@@ -33,6 +33,7 @@ class Box:
     y1: float
     x2: float
     y2: float
+    angle: float = 0.0  # degrees the line of lettering leans
 
     @property
     def height(self) -> float:
@@ -53,6 +54,32 @@ class ScreenText:
     background: bool = False  # one of many lines of a page inside the picture
     cut_left: bool = False  # touches the edge, so its first word may be cut off
     cut_right: bool = False
+    still: bool = True  # it stays where it is, at one size
+    tilt: float = 0.0  # degrees it leans
+
+
+def _spread(values: list) -> float:
+    """How far apart the values are, forgiving one odd reading."""
+    values = sorted(values)
+    if len(values) > 3:
+        middle = values[len(values) // 2]
+        values.remove(max(values, key=lambda v: abs(v - middle)))
+    return values[-1] - values[0]
+
+
+def stays_still(boxes: list) -> bool:
+    """A caption or title holds its place; lettering on a thing in the scene moves with it."""
+    if len(boxes) < 2:
+        return True
+    height = float(np.median([b.height for b in boxes])) or 1.0
+    # text that types or wipes itself on keeps one edge, or its middle, in place
+    across = min(
+        _spread([b.x1 for b in boxes]), _spread([b.x2 for b in boxes]),
+        _spread([(b.x1 + b.x2) / 2 for b in boxes]),
+    )
+    down = _spread([(b.y1 + b.y2) / 2 for b in boxes])
+    grows = _spread([b.height for b in boxes])
+    return across <= 0.6 * height and down <= 0.35 * height and grows <= 0.3 * height
 
 
 def overlap(a: Box, b: Box) -> float:
@@ -161,6 +188,8 @@ class Merger:
                 background=2 * sum(r[3] for r in track.readings) > len(boxes),
                 cut_left=bool(frame_width) and box.x1 <= 0.01 * frame_width,
                 cut_right=bool(frame_width) and box.x2 >= 0.99 * frame_width,
+                still=stays_still(boxes),
+                tilt=float(np.median([abs(b.angle) for b in boxes])),
             ))
         return drop_fragments(out)
 
@@ -207,8 +236,11 @@ class Reader:
             points = np.asarray(points, dtype=float)
             text = str(text).strip()
             if text and score >= MIN_SCORE:
-                found.append(Box(text, float(score), points[:, 0].min(), points[:, 1].min(),
-                                 points[:, 0].max(), points[:, 1].max()))
+                along = points[1] - points[0]  # the top edge, left to right
+                angle = float(np.degrees(np.arctan2(along[1], along[0])))
+                found.append(Box(text, float(score), float(points[:, 0].min()),
+                                 float(points[:, 1].min()), float(points[:, 0].max()),
+                                 float(points[:, 1].max()), angle))
         return found
 
 

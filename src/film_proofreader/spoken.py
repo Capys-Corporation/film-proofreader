@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from .align import align, differences
 from .media import SAMPLE_RATE
 from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Clip, Finding, span, timestamp
 from .speech import clip_wav, level_db
-from .text import Tok, edit_distance, tokens
+from .text import Tok, canon_list, edit_distance, tokens
 
 MAX_CLIP = 12.0
 
@@ -94,6 +96,65 @@ def cut_at_end(audio: np.ndarray, heard: list) -> bool:
     return level_db(tail) > max(-35.0, speech - 12.0)
 
 
+# words that carry little on their own; a recogniser drops and swaps them often
+COMMON = frozenset("""
+a an the and or but so then than that this these those they them their there you your we our us
+he she it its his her me my i is am are was were be been do does did have has had will would can
+could should to of in on for with from by as if just well oh yes no not now here some what who how
+when where why hi hey very too also all any one more out up off let get got go
+""".split())
+# parts of numbers, prices and addresses are never brushed aside
+KEPT = frozenset("dot at slash point percent rand dollar pound euro cent cents".split())
+INTERJECTIONS = frozenset("oh ow ah ooh uh um er hmm ha hey so well".split())
+
+
+def _sound(word: str) -> str:
+    """A rough key for how a word sounds."""
+    word = re.sub(r"c(?=[aoukrl]|$)|ck|q", "k", word.replace("ph", "f"))
+    word = re.sub(r"(.)\1+", r"\1", word)
+    return word[:1] + re.sub(r"[aeiouy]", "", word[1:])
+
+
+def sounds_alike(a: list, b: list) -> bool:
+    if not a or not b or len(a) > 2 or len(b) > 2:
+        return False
+    x, y = "".join(a), "".join(b)
+    if len(x) > 14 or len(y) > 14:
+        return False
+    if _sound(x) == _sound(y):
+        return True
+    return max(len(x), len(y)) >= 5 and x[:2] == y[:2] and edit_distance(x, y, 2) <= 2
+
+
+def _is_small(script_part: list, heard_part: list) -> bool:
+    """One short common word, or words that sound the same."""
+    both = [*script_part, *heard_part]
+    if any(w in KEPT or any(c.isdigit() for c in w) for w in both):
+        return False
+    if ("not" in both or "no" in both) and max(len(script_part), len(heard_part)) > 1:
+        return False
+    short = lambda w: len(w) <= 3 or w in COMMON
+    if len(script_part) <= 1 and len(heard_part) <= 1:
+        return all(short(w) for w in both) or sounds_alike(script_part, heard_part)
+    if not heard_part or not script_part:
+        return len(both) <= 2 and all(w in INTERJECTIONS for w in both)
+    return sounds_alike(script_part, heard_part)
+
+
+def soften_by_captions(findings: list, texts: list) -> None:
+    """Words the captions show, but the recogniser did not hear, may well be spoken."""
+    for finding in findings:
+        if finding.id not in ("words-missing", "words-changed") or not finding.words:
+            continue
+        near = [t for t in texts if t.start <= finding.start + 5 and t.end >= finding.start - 3]
+        shown = set(canon_list(" ".join(t.text for t in near)))
+        if sum(w in shown for w in finding.words) >= 0.5 * len(finding.words):
+            if finding.level == LIKELY_WRONG:
+                finding.level = PLEASE_CHECK
+            finding.detail += (" The captions on screen show some or all of these words, so the "
+                               "speech model may simply have missed them: listen.")
+
+
 class Comparison:
     def __init__(self, script, heard: list, names: list, audio=None, relisten=None):
         """`relisten(start, end)` returns words for that stretch, or None."""
@@ -161,13 +222,54 @@ class Comparison:
         spans = _name_spans(self.s, self.names)
         groups = differences(self.ops, self.s, self.h)
         tail = len(self.s)
+        matched = sum(op.i2 - op.i1 for op in self.ops if op.kind == "match")
+        if len(self.s) >= 4 and matched < 0.3 * len(self.s):
+            return [self._not_followed()]
+        self.small: list = []  # (start, end, what differs)
         for group in groups:
             finding = self._describe(group, spans, group.i2 >= tail)
             if finding:
                 out.append(finding)
+        if self.small:
+            out.append(self._small_ones())
         out.extend(self._cut_off(out))
         out.extend(self._names_to_listen_to(spans, groups))
         return out
+
+    def _not_followed(self) -> Finding:
+        return Finding(
+            id="sound-does-not-follow-script", level=PLEASE_CHECK,
+            title="The sound does not follow this script",
+            detail="Very little of the script was heard, so its lines were not compared one by "
+                   "one. If they are captions that nobody says, that is expected.",
+            evidence='heard: "' + " ".join(w.text for w in self.heard[:30]) + '"',
+            howToFix="If these lines are captions, start each with SCREEN:. If they should be "
+                     "spoken, check the sound track.",
+            start=0.0,
+        )
+
+    def _small_ones(self) -> Finding:
+        items = self.small
+        return Finding(
+            id="small-speech-differences", level=PLEASE_CHECK,
+            title="A few single words differ",
+            detail="Each is one short word, or words that sound alike. Speech recognition gets "
+                   "these wrong more often than a voice does.",
+            where=span(items[0][0], items[-1][1]),
+            evidence="; ".join(f"{what} at {timestamp(start)}" for start, _, what in items),
+            howToFix="Play the clips; record a line again only if the word is really wrong.",
+            start=items[0][0],
+            clips=[c for start, end, what in items[:8]
+                   for c in _clip(self.audio, start, end, f"{timestamp(start)}: {what}")],
+        )
+
+    def _anchored(self, g) -> bool:
+        """Do three words just before and after agree, or is this the start or end?"""
+        before = sum(op.i2 - op.i1 for op in self.ops
+                     if op.kind == "match" and g.i1 - 6 <= op.i1 and op.i2 <= g.i1)
+        after = sum(op.i2 - op.i1 for op in self.ops
+                    if op.kind == "match" and g.i2 <= op.i1 and op.i2 <= g.i2 + 6)
+        return (before >= min(3, g.i1)) and (after >= min(3, len(self.s) - g.i2))
 
     def _describe(self, g, spans, at_end):
         script_part = self.s[g.i1:g.i2]
@@ -187,7 +289,10 @@ class Comparison:
         probability = self._probability(g.j1, g.j2)
 
         def make(kind, level, title, detail, evidence, fix):
+            if level == LIKELY_WRONG and not self._anchored(g):
+                level = PLEASE_CHECK  # too much around it differs to be sure
             return Finding(
+                words=tuple(script_part),
                 id=kind, level=level, title=title, detail=detail, where=span(start, end),
                 evidence=evidence, howToFix=fix, start=start,
                 clips=_clip(self.audio, start, end, f"{timestamp(start)} as recorded"),
@@ -206,6 +311,17 @@ class Comparison:
                 "Listen to the clip. If it is said correctly, add what was heard to the names "
                 "file after \"heard:\". If not, record that line again.",
             )
+
+        repeated = not script_part and _is_repeat(heard_part, self.h, g.j1, g.j2)
+        if _is_small(script_part, heard_part) and not (repeated and len(heard_part) > 1):
+            if not heard_part:
+                what = f'"{written}" not heard'
+            elif not script_part:
+                what = f'"{said}" added'
+            else:
+                what = f'"{written}" heard as "{said}"'
+            self.small.append((start, end, what))
+            return None
 
         if not heard_part:
             many = len(script_part) >= 4 or self._whole_sentence(g.i1, g.i2)

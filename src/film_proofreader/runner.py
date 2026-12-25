@@ -12,7 +12,7 @@ from .names import parse_names
 from .script import Script, parse_script
 from .models import default_model
 from .speech import Recogniser, level_db
-from .spoken import Comparison, cut_at_end, names_without_script
+from .spoken import Comparison, cut_at_end, names_without_script, soften_by_captions
 
 
 class CannotCheck(RuntimeError):
@@ -174,7 +174,13 @@ def _check_screen(report, info, script, names, options, say) -> None:
         report.skip(f"On-screen words: the text reader could not run ({error}).")
         return
     report.screen_texts = texts
-    report.add(*onscreen.check(texts, script, names))
+    findings = onscreen.check(texts, script, names, report.heard)
+    soften_by_captions(report.findings, texts)
+    report.add(*findings)
+    for finding in findings:
+        if finding.id == "lettering-not-judged":
+            report.skip("Spelling of small, moving or handwritten lettering inside the scene: "
+                        f"{len(finding.words)} piece(s), listed in a note.")
 
 
 __all__ = ["check", "Options", "CannotCheck", "read_text", "NOTE"]

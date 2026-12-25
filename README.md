@@ -128,6 +128,8 @@ Please read these before you trust it.
 - Speech recognition is weaker on African accents than on American and British ones, and weaker still on names. Expect more "please check" there. There is no measured figure for South African English.
 - Singing, loud music and people talking over each other cause extra or missing words.
 - Fancy, moving, small or low-contrast lettering is misread or not seen at all. Text on signs inside your footage is read too.
+- Where the picture holds a whole page or screen full of text (a document, an app), odd words are gathered into one note instead of being listed one by one, so a real spelling mistake there can sit in that note. A word cut off by the edge of the picture is not judged.
+- Text on screen for less than about half a second may not be read at all.
 - The spelling check is English only. It cannot see a wrong word that is spelt correctly ("form" for "from") unless your script has the line.
 - It checks what was said and shown, not whether it is true.
 - It does not measure loudness, flashing, black or frozen pictures or platform safe areas. Tools such as [prewatch](https://github.com/ArunSiddardha/prewatch) and [video-lint](https://github.com/tz1335/video-lint) do.

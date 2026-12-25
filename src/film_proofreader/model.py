@@ -62,6 +62,7 @@ class Finding:
     start: float = field(default=-1.0, compare=False)
     pictures: list = field(default_factory=list, compare=False, repr=False)
     clips: list = field(default_factory=list, compare=False, repr=False)
+    words: tuple = field(default=(), compare=False, repr=False)  # what the finding is about
 
     def __post_init__(self):
         for name in ("id", "title", "detail", "where", "evidence", "howToFix"):

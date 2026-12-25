@@ -1,8 +1,10 @@
 """Check the words in the picture against the script, the names and a dictionary.
 
-Fancy lettering, small text and busy backgrounds are misread now and then, so
-only a clear, steady reading that is a near miss of a word you gave is called
-likely wrong. Everything else is "please check".
+The text reader also sees lettering on things inside the picture (a page, a
+sign, an app screen), where it often misreads. So spelling, names and prices are
+judged only on lettering that behaves like a caption or title: large enough,
+level, in one place, read the same way more than once and not cut off. The rest
+is counted and listed in one note.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ import re
 from dataclasses import replace
 
 from .align import align
-from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Finding, Picture, span
+from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Finding, Picture, span, timestamp
 from .spelling import is_run_together, is_word, suggestion
 from .text import canon_list, edit_distance, plain, squash
 
@@ -32,8 +34,39 @@ def _allowed(key: str) -> int:
     return 1 if len(key) < 8 else 2
 
 
-def steady(text) -> bool:
-    return text.score >= 0.9 and text.agreement >= 0.6 and (text.readings >= 2 or text.end - text.start >= 0.8)
+# reading speed for "too brief", in characters a second, and the least time
+CHARACTERS_A_SECOND = 20
+SHORTEST = 0.8
+
+
+def placed_like_a_caption(text) -> bool:
+    """Large enough, level, in one place, whole, and not one line of a page."""
+    return (text.still and text.tilt <= 4.0 and text.height >= 0.022 and text.score >= 0.9
+            and not (text.background or text.cut_left or text.cut_right))
+
+
+def judged(text) -> bool:
+    """Lettering whose spelling is worth judging: a caption or title, read well."""
+    return placed_like_a_caption(text) and text.agreement >= 0.6 and text.end - text.start >= 0.6
+
+
+def sure(text) -> bool:
+    """Read so clearly that a near miss of your word may be called likely wrong."""
+    return (judged(text) and text.end - text.start >= 1.0 and text.agreement >= 0.75
+            and text.score >= 0.95 and text.height >= 0.03)
+
+
+def spoken_at(text, heard: list, script_canon: str = "", share: float = 0.6) -> bool:
+    """Is this a subtitle of what the voice says while it shows?"""
+    shown = canon_list(text.text)
+    if not shown:
+        return False
+    if not heard:  # no listening was done: the script is the next best thing
+        return "".join(shown) in script_canon
+    near = [w.text for w in heard if w.end >= text.start - 1.5 and w.start <= text.end + 1.5]
+    said = canon_list(" ".join(near))
+    matched = sum(op.i2 - op.i1 for op in align(shown, said) if op.kind == "match")
+    return matched >= share * len(shown)
 
 
 def _picture(text) -> list:
@@ -93,12 +126,12 @@ def check_names(text, names: list, known: set) -> tuple:
             used |= positions
             seen = " ".join(words[i:j]).strip(".")
             ordinary = all(is_word(w) or plain(w) in known for w in _WORD.findall(seen)) and len(_WORD.findall(seen)) > 0
-            sure = steady(text) and not ordinary
+            clearly = sure(text) and not ordinary
             what = "address" if name.address else "name"
             findings.append(_finding(
                 text,
                 f"{what}-misspelt-on-screen",
-                LIKELY_WRONG if sure else PLEASE_CHECK,
+                LIKELY_WRONG if clearly else PLEASE_CHECK,
                 f"The {what} {name.text} looks wrong on screen",
                 f"The picture shows something very close to a {what} on your list, but not the same.",
                 f'on screen: "{seen}"; expected: "{name.text}"',
@@ -121,6 +154,11 @@ def check_words(text, script_words: set, name_words: set) -> list:
             continue
         if word.isupper() and len(word) <= 4:
             continue  # an abbreviation
+        if re.search(r"(.)\1\1", lower):
+            continue  # a pattern in the picture read as letters
+        if any(rest in script_words or (len(rest) >= 4 and is_word(rest))
+               for edge, rest in ((lower[0], lower[1:]), (lower[-1], lower[:-1])) if edge in "li"):
+            continue  # a bar or the edge of a shape read as "l" or "I"
         parts = re.findall(r"[A-Z]?[a-z']+|[A-Z]+(?![a-z])", word)
         if len(parts) > 1 and all(is_word(p) for p in parts):
             continue  # WordsRunTogether
@@ -130,9 +168,8 @@ def check_words(text, script_words: set, name_words: set) -> list:
             and fold(lower) != fold(s)
         )
         if near:
-            sure = steady(text) and text.score >= 0.93
             out.append((lower, _finding(
-                text, "screen-word-differs-from-script", LIKELY_WRONG if sure else PLEASE_CHECK,
+                text, "screen-word-differs-from-script", LIKELY_WRONG if sure(text) else PLEASE_CHECK,
                 "A word on screen looks misspelt",
                 "It is not a dictionary word and it is one letter away from a word in your script.",
                 f'on screen: "{word}"; script: "{near[0]}"',
@@ -141,9 +178,9 @@ def check_words(text, script_words: set, name_words: set) -> list:
             continue
         if is_run_together(lower) or any(fold(lower) == fold(s) for s in script_words):
             continue
-        if not steady(text) or text.height < 0.018:
-            continue  # too faint or small to judge
-        guess = suggestion(lower)
+        capitals = [w for w in _WORD.findall(text.text) if w[0].isupper()]
+        a_name = word.istitle() and (len(capitals) > 1 or not text.text.startswith(word))
+        guess = None if a_name else suggestion(lower)
         if guess and fold(guess) != fold(lower):
             out.append((lower, _finding(
                 text, "possible-misspelling", PLEASE_CHECK,
@@ -185,7 +222,7 @@ def _script_prices(script) -> set:
 
 
 def check_prices(text, wanted: set) -> list:
-    if not wanted or not steady(text):
+    if not wanted or text.score < 0.9:
         return []
     fixed = re.sub(r"(?<=\d)[oO](?=[\d\s]|$)", "0", text.text)
     out = []
@@ -201,11 +238,13 @@ def check_prices(text, wanted: set) -> list:
     return out
 
 
-def check_captions(text, script_canon: list) -> list:
+def check_captions(text, script_canon: list, heard: list = ()) -> list:
     """A caption that nearly matches a line of the script, but not quite."""
     shown = canon_list(text.text)
-    if len(shown) < 4 or not steady(text) or not script_canon:
+    if len(shown) < 4 or not script_canon:
         return []
+    if heard and spoken_at(text, heard, share=1.0):
+        return []  # the caption says what the voice says; speech is compared separately
     size = len(shown)
     best = None
     for start in range(0, max(1, len(script_canon) - size + 2)):
@@ -257,8 +296,8 @@ def check_screen_lines(script, texts: list, reported: set = frozenset()) -> list
             if distance < best_distance:
                 best, best_distance = text, distance
         if best is not None and best_distance <= 0.3:
-            if id(best) in reported:
-                continue  # its spelling is already a finding
+            if id(best) in reported or not judged(best):
+                continue  # already a finding, or lettering too unsure to quote
             out.append(_finding(
                 best, "screen-text-differs-from-script", PLEASE_CHECK,
                 "Text on screen is not as the script asks",
@@ -277,74 +316,86 @@ def check_screen_lines(script, texts: list, reported: set = frozenset()) -> list
     return out
 
 
-def check_brief(texts: list, known: set, spoken: str = "") -> list:
+def check_brief(texts: list, known: set, heard: list = (), script_canon: str = "") -> list:
     out = []
     for text in texts:
-        # pages inside the picture are not captions, and a caption of the voice is heard
-        if text.background or (spoken and squash(text.text) in spoken):
-            continue
         words = _WORD.findall(text.text)
         if len(words) < 2 and len(squash(text.text)) < 8:
             continue
-        if text.score < 0.93 or text.height < 0.022:
+        if not placed_like_a_caption(text) or text.score < 0.93:
             continue
-        need = max(0.7, 0.22 * len(words) + 0.2)
+        need = max(SHORTEST, len(text.text) / CHARACTERS_A_SECOND)
         length = text.end - text.start
-        if length >= need:
+        if length + 0.2 >= need:  # the picture is looked at five times a second
             continue
         if not all(is_word(w) or plain(w) in known for w in words):
             continue  # half a word caught while moving on or off
+        if spoken_at(text, list(heard), script_canon):
+            continue  # a subtitle: the viewer hears it
         if any(
-            other is not text and other.end >= text.start - 0.7 and other.start <= text.end + 0.7
-            and (squash(text.text) in squash(other.text) or squash(other.text) in squash(text.text))
+            other is not text and other.end >= text.start - 0.6 and other.start <= text.end + 0.6
+            and (squash(text.text) in squash(other.text) or squash(other.text) in squash(text.text)
+                 or _same_place(text, other))
             for other in texts
         ):
-            continue
-        out.append(_finding(
+            continue  # part of an animation or a change of text
+        out.append((text, _finding(
             text, "text-too-brief", PLEASE_CHECK,
             "Text is on screen too briefly to read",
             f"It shows for about {length:.1f} s; reading it takes about {need:.1f} s.",
             f'on screen: "{text.text}"',
             "Hold the text on screen for longer.",
-        ))
+        )))
     return out
 
 
-def _whole_words(text):
-    """The text without a first or last word that the edge of the picture may cut."""
-    words = text.text.split()
-    words = words[1 if text.cut_left else 0:len(words) - (1 if text.cut_right else 0)]
-    return replace(text, text=" ".join(words))
+def _same_place(a, b) -> bool:
+    width = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
+    height = min(a.box[3], b.box[3]) - max(a.box[1], b.box[1])
+    smaller = min((t.box[2] - t.box[0]) * (t.box[3] - t.box[1]) for t in (a, b))
+    return width > 0 and height > 0 and width * height > 0.5 * smaller
 
 
-def _odd_words(odd: dict) -> Finding:
-    texts = sorted((t for _, t in odd.values()), key=lambda t: t.start)
-    words = [word for word, _ in odd.values()]
-    shown = ", ".join(f'"{w}"' for w in words[:12])
-    if len(words) > 12:
-        shown += f" and {len(words) - 12} more"
+def _not_judged(pieces: list, doubts: list) -> Finding:
+    """One note for all the lettering whose spelling was not judged."""
+    moments = [timestamp(t.start) for t in pieces]
+    listed = ", ".join(moments[:12]) + (f" and {len(moments) - 12} more" if len(moments) > 12 else "")
+    seen = list(dict.fromkeys(doubts))
+    evidence = ", ".join(f'"{w}"' for w in seen[:12])
+    if len(seen) > 12:
+        evidence += f" and {len(seen) - 12} more"
+    one = len(pieces) == 1
     return Finding(
-        id="odd-words-in-dense-text", level=NOTE,
-        title="Odd words in a picture full of text",
-        detail="Where the picture holds a page or a screen full of text, words are often misread, "
-               "so these are not listed one by one.",
-        where=span(texts[0].start, max(t.end for t in texts)),
-        evidence=shown, howToFix="If that text matters, read it yourself.", start=texts[0].start,
-        pictures=[p for t in texts[:3] for p in _picture(t)],
+        id="lettering-not-judged", level=NOTE,
+        title="Lettering inside the scene was not judged",
+        detail=f"{len(pieces)} {'piece' if one else 'pieces'} of small, moving, tilted, "
+               f"handwritten or half-hidden lettering {'was' if one else 'were'} not judged for "
+               f"spelling, names or prices, first seen at {listed}.",
+        where=span(pieces[0].start, max(t.end for t in pieces)),
+        evidence=f"looked odd: {evidence}" if evidence else "",
+        howToFix="If that lettering matters, read it yourself.", start=pieces[0].start,
+        pictures=[p for t in pieces[:3] for p in _picture(t)],
+        words=tuple(t.text for t in pieces),
     )
 
 
-def check(texts: list, script=None, names: list | None = None) -> list:
+def check(texts: list, script=None, names: list | None = None, heard: list = ()) -> list:
     names = names or []
+    heard = list(heard)
     script_words = _script_words(script)
     name_parts = {plain(w) for n in names for v in [n.text, *n.also] for w in _WORD.findall(v)}
     wanted_prices = _script_prices(script) if script else set()
     script_canon = canon_list(" ".join(script.words)) if script else []
+    known = script_words | name_parts
     found: list = []
     by_key: dict = {}
-    odd: dict = {}  # doubts about words on pages inside the picture
-
     reported: set = set()  # texts that already have a spelling finding
+    pieces: list = []  # lettering that is not judged
+    doubts: list = []  # what looked odd in it
+    unknown: list = []  # (word, finding) for words that may simply be names
+
+    brief = check_brief(texts, known, heard, squash("".join(script_canon)))
+    briefed = {id(text) for text, _ in brief}
 
     def keep(key, finding, text=None):
         if text is not None and finding.level != NOTE:
@@ -358,33 +409,40 @@ def check(texts: list, script=None, names: list | None = None) -> list:
         by_key[identity] = finding
         found.append(finding)
 
-    for text in texts:
+    for text in sorted(texts, key=lambda t: t.start):
         name_findings, name_words = check_names(text, names, script_words)
-        for finding in name_findings:
-            if text.background and finding.level == LIKELY_WRONG:
-                finding.level = PLEASE_CHECK
-            keep(finding.evidence, finding, text)
-        whole = _whole_words(text)
-        words = check_words(whole, script_words, name_words | name_parts)
-        prices = check_prices(whole, wanted_prices)
-        if text.background:
-            originals = {plain(w): w for w in _WORD.findall(text.text)}
-            for key, _ in [*words, *prices]:
-                odd.setdefault(key, (originals.get(key, key), text))
+        if not judged(text):
+            if len(squash(text.text)) >= 3 and id(text) not in briefed:
+                pieces.append(text)
+                originals = {plain(w): w for w in _WORD.findall(text.text)}
+                odd = [originals.get(key, key)
+                       for key, _ in [*check_words(text, script_words, name_words | name_parts),
+                                      *check_prices(text, wanted_prices)]]
+                doubts.extend([text.text] if name_findings else odd)
             continue
-        for key, finding in words:
-            keep(key, finding, text)
-        for key, finding in prices:
+        for finding in name_findings:
+            keep(finding.evidence, finding, text)
+        for key, finding in check_words(text, script_words, name_words | name_parts):
+            if finding.level == NOTE:
+                unknown.append((key, finding))
+            else:
+                keep(key, finding, text)
+        for key, finding in check_prices(text, wanted_prices):
             keep(key, finding)
-        if not name_findings and not text.cut_left and not text.cut_right:
-            for key, finding in check_captions(text, script_canon):
+        if not name_findings:
+            for key, finding in check_captions(text, script_canon, heard):
                 keep(key, finding)
     if script:
         for finding in check_screen_lines(script, texts, reported):
             keep(finding.evidence, finding)
-    spoken = squash(" ".join(script.words)) if script else ""
-    for finding in check_brief(texts, script_words | name_parts, spoken):
+    for _, finding in brief:
         keep(finding.evidence, finding)
-    if odd:
-        found.append(_odd_words(odd))
+    if unknown:
+        first = unknown[0][1]
+        words = list(dict.fromkeys(key for key, _ in unknown))
+        first.evidence = "on screen: " + ", ".join(f'"{w}"' for w in words[:20])
+        first.__post_init__()
+        found.append(first)
+    if pieces:
+        found.append(_not_judged(pieces, doubts))
     return found
