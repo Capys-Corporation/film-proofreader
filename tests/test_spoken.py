@@ -39,6 +39,11 @@ def test_a_missing_sentence_is_likely_wrong():
     assert "Bring the whole family" in missing.evidence
 
 
+def test_a_missing_sentence_that_holds_a_name_is_still_likely_wrong():
+    found = compare(SCRIPT.replace("Good morning from Lemon Wagon. ", ""))
+    assert ("words-missing", "likely-wrong") in problems(found)
+
+
 def test_one_changed_word_is_please_check():
     found = compare(SCRIPT.replace("Saturday", "Sunday"))
     assert problems(found) == [("word-heard-differently", "please-check")]
@@ -101,6 +106,6 @@ def test_missing_last_words_and_a_hard_stop_is_likely_wrong():
 
 
 def test_names_are_checked_without_a_script():
-    found = names_without_script(words("welcome to lemon wagons stall at lemon dragon"), NAMES)
+    found = names_without_script(words("welcome to the lemon wagons stall for lemon juice"), NAMES)
     assert ids(found) == [("name-heard-differently", "please-check")]
     assert names_without_script(words("welcome to lemon wagon"), NAMES) == []

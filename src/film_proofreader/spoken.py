@@ -178,8 +178,12 @@ class Comparison:
             start, end = self._heard_time(g.j1, g.j2)
         else:
             start, end = self._gap_time(g.j1)
-        names = [n for a, b, n in spans
-                 if (g.i1 < b and a < g.i2) or (g.i1 == g.i2 and a < g.i1 < b)]
+        touched = [(a, b, n) for a, b, n in spans
+                   if (g.i1 < b and a < g.i2) or (g.i1 == g.i2 and a < g.i1 < b)]
+        covered = {i for a, b, _ in touched for i in range(a, b)}
+        outside = sum(1 for i in range(g.i1, g.i2) if i not in covered)
+        # a whole lost line that happens to hold a name is not a question of pronunciation
+        names = [n for _, _, n in touched] if outside < 3 else []
         probability = self._probability(g.j1, g.j2)
 
         def make(kind, level, title, detail, evidence, fix):
