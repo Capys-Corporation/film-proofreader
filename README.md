@@ -1,0 +1,146 @@
+# film-proofreader
+
+Watches and listens to a finished short film and tells you where it differs from its script.
+
+It runs on an ordinary computer without a graphics card. It is free, uses no paid AI service and uploads nothing.
+
+![An example report: three things to fix in a made-up lemonade advert](docs/report.png)
+
+## What it checks
+
+| Check | Examples |
+|---|---|
+| Is the file whole? | frames or sound that will not decode, stretches of zero bytes, a file that ends early, picture and sound of different length |
+| Do the spoken words match the script? | a line missing, added, changed or said twice, an ending cut off mid-word |
+| Are names right? | brands, people and web addresses from your own list, heard differently |
+| Are the words on screen right? | a misspelt name or title, a price that is not in the script, text gone too quickly to read |
+
+Without a script it still checks the file, the names and the words on screen, and tells you what it could not check.
+
+## Install
+
+You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html) (both `ffmpeg` and `ffprobe` on your PATH).
+
+```sh
+git clone https://github.com/Capys-Corporation/film-proofreader
+pip install ./film-proofreader
+film-proofreader models      # downloads the speech model once, about 1.6 GB
+```
+
+On Debian or Ubuntu without a desktop you may also need `sudo apt-get install libgl1`.
+
+## Use it from the command line
+
+```sh
+film-proofreader check film.mp4 --script script.txt --names names.txt
+```
+
+It prints a short summary and writes `film-proof.html`, one file with the findings, cropped pictures and sound clips built in. Add `--json results.json` for machine-readable results.
+
+| Option | Meaning |
+|---|---|
+| `--report PATH`, `--no-report` | where to write the HTML report |
+| `--json PATH` | write JSON (`-` prints it) |
+| `--fail-on please-check` | exit with 1 for anything that needs a look |
+| `--model small` | a smaller, faster and less accurate speech model |
+| `--language af` | spoken language, or `auto` (the spelling check is English only) |
+| `--no-speech`, `--no-screen` | skip a check |
+
+Exit code: `0` nothing likely wrong, `1` something likely wrong, `2` it could not check.
+
+### The script
+
+Plain text, the words as they should be said.
+
+```text
+# Lines starting with # are ignored.
+MUM: Put the kettle on. [directions in brackets are ignored]
+Order today, only R20.
+SCREEN: Free delivery this week
+```
+
+Lines starting with `SCREEN:` are words that should appear in the picture. Numbers, prices, web addresses and British or American spelling are compared by meaning, so `R20` matches "twenty rand".
+
+### The names file
+
+One name per line. After a bar you can add other correct spellings (`also:`) and ways the name may be heard (`heard:`).
+
+```text
+Lemon Wagon | also: LemonWagon | heard: lemon waggon
+lemonwagon.example
+```
+
+## Use it from an AI assistant (MCP)
+
+```sh
+pip install "./film-proofreader[mcp]"
+```
+
+Then add this to your assistant's MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "film-proofreader": { "command": "film-proofreader", "args": ["mcp"] }
+  }
+}
+```
+
+Two tools: `check_film` (everything) and `check_file` (only whether the file is whole, which is quick). Answers are short, worst findings first, with the path of the full HTML report. A full check of a one-minute film takes a few minutes, so give the assistant's tool time limit room.
+
+## Use it in GitHub Actions
+
+```yaml
+- uses: actions/checkout@v7
+- uses: Capys-Corporation/film-proofreader@v0.1.0
+  with:
+    film: advert/film.mp4
+    script: advert/script.txt
+    names: advert/names.txt
+```
+
+The action installs FFmpeg if it is missing, keeps the speech model between runs, writes a job summary and uploads the report. It needs a Linux runner and no secrets or write permissions. A complete workflow is in [examples/workflow.yml](examples/workflow.yml).
+
+## What the levels mean
+
+| Level | Meaning | Typical cases |
+|---|---|---|
+| Likely wrong | fix it, or prove it is right | damaged file, a whole line missing or said twice, a clear misspelling of a name |
+| Please check | listen or look | one or two words heard differently, any name or web address heard differently, unclear lettering |
+| Note | worth knowing | names that matched, a word the dictionary does not know |
+
+## Limits
+
+Please read these before you trust it.
+
+- **"No difference heard" never means "pronounced correctly".** Speech recognition can turn a badly said word into the right spelling. Listen to names yourself.
+- Speech recognition is weaker on African accents than on American and British ones, and weaker still on names. Expect more "please check" there. There is no measured figure for South African English.
+- Singing, loud music and people talking over each other cause extra or missing words.
+- Fancy, moving, small or low-contrast lettering is misread or not seen at all. Text on signs inside your footage is read too.
+- The spelling check is English only. It cannot see a wrong word that is spelt correctly ("form" for "from") unless your script has the line.
+- It checks what was said and shown, not whether it is true.
+- It does not measure loudness, flashing, black or frozen pictures or platform safe areas. Tools such as [prewatch](https://github.com/ArunSiddardha/prewatch) and [video-lint](https://github.com/tz1335/video-lint) do.
+- It is made for short films. A long one will work but takes a long time.
+
+Measured results, including what it missed, are in [docs/ACCURACY.md](docs/ACCURACY.md).
+
+## Privacy
+
+Your film, script and names file stay on your computer. The tool makes no network requests while checking, with one exception: the first time, the speech model is downloaded from Hugging Face. After `film-proofreader models` it works offline. The HTML report contains pieces of your sound and picture, so share it as carefully as the film.
+
+The speech recogniser is never shown your script, so it cannot "hear" words just because you expected them.
+
+## Developing
+
+```sh
+pip install -e ".[test]"
+pytest                 # fast tests, no models
+pytest -m models       # the real models on small films made by the tests
+python scripts/measure_accuracy.py out/accuracy
+```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). It depends on other people's work, listed in [THIRD-PARTY.md](THIRD-PARTY.md). FFmpeg is a separate program that you install yourself.
+
+Questions: support@capyscorporation.co.za
