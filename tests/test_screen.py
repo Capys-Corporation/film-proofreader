@@ -114,3 +114,9 @@ def test_text_that_flashes_past():
 def test_the_same_slip_is_reported_once():
     found = check(on_screen("Lemon Wagom"), on_screen("Lemon Wagom", start=6.0, end=8.0))
     assert len(found) == 1
+
+
+def test_a_misspelt_line_the_script_asks_for_is_reported_once():
+    script = parse_script("Hello.\nSCREEN: Fresh juice every morning\n")
+    found = check(on_screen("Fresh juice every mroning"), script=script)
+    assert [f.id for f in found] == ["screen-word-differs-from-script"]

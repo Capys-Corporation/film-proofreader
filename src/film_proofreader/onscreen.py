@@ -235,7 +235,7 @@ def check_captions(text, script_canon: list) -> list:
     ))]
 
 
-def check_screen_lines(script, texts: list) -> list:
+def check_screen_lines(script, texts: list, reported: set = frozenset()) -> list:
     """Lines the script says should be on screen."""
     out = []
     shown = []
@@ -256,6 +256,8 @@ def check_screen_lines(script, texts: list) -> list:
             if distance < best_distance:
                 best, best_distance = text, distance
         if best is not None and best_distance <= 0.3:
+            if id(best) in reported:
+                continue  # its spelling is already a finding
             out.append(_finding(
                 best, "screen-text-differs-from-script", PLEASE_CHECK,
                 "Text on screen is not as the script asks",
@@ -313,7 +315,11 @@ def check(texts: list, script=None, names: list | None = None) -> list:
     found: list = []
     by_key: dict = {}
 
-    def keep(key, finding):
+    reported: set = set()  # texts that already have a spelling finding
+
+    def keep(key, finding, text=None):
+        if text is not None and finding.level != NOTE:
+            reported.add(id(text))
         identity = (finding.id, key)
         if identity in by_key:
             first = by_key[identity]
@@ -326,16 +332,16 @@ def check(texts: list, script=None, names: list | None = None) -> list:
     for text in texts:
         name_findings, name_words = check_names(text, names, script_words)
         for finding in name_findings:
-            keep(finding.evidence, finding)
+            keep(finding.evidence, finding, text)
         for key, finding in check_words(text, script_words, name_words | name_parts):
-            keep(key, finding)
+            keep(key, finding, text)
         for key, finding in check_prices(text, wanted_prices):
             keep(key, finding)
         if not name_findings:
             for key, finding in check_captions(text, script_canon):
                 keep(key, finding)
     if script:
-        for finding in check_screen_lines(script, texts):
+        for finding in check_screen_lines(script, texts, reported):
             keep(finding.evidence, finding)
     for finding in check_brief(texts, script_words | name_parts):
         keep(finding.evidence, finding)

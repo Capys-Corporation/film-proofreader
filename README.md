@@ -41,7 +41,7 @@ It prints a short summary and writes `film-proof.html`, one file with the findin
 | `--json PATH` | write JSON (`-` prints it) |
 | `--fail-on please-check` | exit with 1 for anything that needs a look |
 | `--model large-v3-turbo` | a bigger speech model (about 1.6 GB, slower; we have not measured it) |
-| `--language af` | spoken language, or `auto` (the spelling check is English only) |
+| `--language af` | spoken language, or `auto`; only English has been measured, and the spelling check is English only |
 | `--no-speech`, `--no-screen` | skip a check |
 
 Exit code: `0` nothing likely wrong, `1` something likely wrong, `2` it could not check.
