@@ -17,6 +17,7 @@ from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Finding, Picture, span, tim
 from .spelling import is_run_together, is_word, suggestion
 from .text import canon_list, edit_distance, plain, squash
 
+_CODE = re.compile(r"[^\W\d_]\d|\d[^\W\d_]{2}|\d[^\W\d_]\d")
 _WORD = re.compile(r"[^\W\d_]+(?:['\u2019-][^\W\d_]+)*")
 _PRICE = re.compile(r"(?<![A-Za-z0-9])(R|\$|£|€)\s?(\d(?:[\d,]*\d)?(?:\.\d{2})?)(?![\d])")
 _ADDRESS = re.compile(r"[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:co\.za|org\.za|com|org|net|io|app|za|uk|dev|shop|store|africa|example)\b")
@@ -146,7 +147,12 @@ def check_names(text, names: list, known: set) -> tuple:
 
 def check_words(text, script_words: set, name_words: set) -> list:
     out = []
-    stripped = _ADDRESS.sub(" ", plain(text.text))
+    # web paths and codes such as "c3efad75" are not words
+    written = " ".join(
+        t for t in plain(text.text).split()
+        if not ("://" in t or _ADDRESS.search(t) and "/" in t or _CODE.search(t))
+    )
+    stripped = _ADDRESS.sub(" ", written)
     originals = {plain(w): w for w in _WORD.findall(text.text)}
     for lower in _WORD.findall(stripped):
         word = originals.get(lower, lower)

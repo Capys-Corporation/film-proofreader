@@ -146,3 +146,22 @@ def test_a_line_read_while_it_slides_in_is_not_called_brief():
     part = on_screen("cor forgotten things", start=1.0, end=1.2, y=900)
     full = on_screen("A group for forgotten things", start=1.8, end=5.0, y=700)
     assert loud(onscreen.check([part, full], None, [])) == []
+
+
+def test_one_name_heard_differently_again_and_again_is_one_finding():
+    script = "Zivo sends the slip. Zivo keeps the list. Zivo does the sums for you."
+    heard = "Sivo sends the slip. Sivo keeps the list. Sivo does the sums for you."
+    found = compare(heard, script=script, names=parse_names("Zivo\n"))
+    assert loud(found) == [("name-heard-differently", "please-check")]
+    assert "3 times" in found[0].detail
+
+
+def test_codes_and_web_paths_on_screen_are_not_spelling():
+    shown = on_screen("https://lemonwagon.example/bill/086b6c85b708c3efad758")
+    assert loud(onscreen.check([shown], SCRIPT, NAMES)) == []
+
+
+def test_two_short_words_that_are_nearly_the_same_are_small():
+    found = compare("We pay the text on the last day of the month.",
+                    script="We pay the tax on the last day of the month.")
+    assert loud(found) == [("small-speech-differences", "please-check")]

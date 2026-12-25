@@ -135,7 +135,9 @@ def _is_small(script_part: list, heard_part: list) -> bool:
         return False
     short = lambda w: len(w) <= 3 or w in COMMON
     if len(script_part) <= 1 and len(heard_part) <= 1:
-        return all(short(w) for w in both) or sounds_alike(script_part, heard_part)
+        nearly = len(both) == 2 and max(map(len, both)) <= 5 and edit_distance(*both, 2) <= 2 \
+            and both[0][:1] == both[1][:1]
+        return all(short(w) for w in both) or nearly or sounds_alike(script_part, heard_part)
     if not heard_part or not script_part:
         return len(both) <= 2 and all(w in INTERJECTIONS for w in both)
     return sounds_alike(script_part, heard_part)
@@ -153,6 +155,31 @@ def soften_by_captions(findings: list, texts: list) -> None:
                 finding.level = PLEASE_CHECK
             finding.detail += (" The captions on screen show some or all of these words, so the "
                                "speech model may simply have missed them: listen.")
+
+
+def _once_for_each_name(findings: list) -> list:
+    """A name heard differently several times is one question, not several."""
+    out: list = []
+    first: dict = {}
+    times: dict = {}
+    for finding in findings:
+        key = finding.title if finding.id.endswith("-heard-differently") \
+            and "Please listen: the " in finding.title else None
+        if key is None or key not in first:
+            out.append(finding)
+            if key is not None:
+                first[key], times[key] = finding, 1
+            continue
+        kept = first[key]
+        times[key] += 1
+        kept.evidence = f"{kept.evidence}; at {finding.where}: {finding.evidence}"
+        kept.clips = [*kept.clips, *finding.clips][:6]
+        kept.where = f"{kept.where.split(' to ')[0]} to {finding.where.split(' to ')[-1]}"
+    for key, finding in first.items():
+        if times[key] > 1:
+            finding.detail += f" Heard differently {times[key]} times."
+            finding.__post_init__()
+    return out
 
 
 class Comparison:
@@ -230,6 +257,7 @@ class Comparison:
             finding = self._describe(group, spans, group.i2 >= tail)
             if finding:
                 out.append(finding)
+        out = _once_for_each_name(out)
         if self.small:
             out.append(self._small_ones())
         out.extend(self._cut_off(out))
