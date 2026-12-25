@@ -27,8 +27,6 @@ pip install ./film-proofreader
 film-proofreader models      # downloads the speech model once, about 1.6 GB
 ```
 
-On Debian or Ubuntu without a desktop you may also need `sudo apt-get install libgl1`.
-
 ## Use it from the command line
 
 ```sh

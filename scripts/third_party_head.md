@@ -7,7 +7,7 @@ film-proofreader is MIT licensed. It does not copy other projects' code into thi
 Some installed packages carry parts with stronger conditions than their own licence line suggests. They do not affect using film-proofreader on your own computer or runner. They do matter if you package it with its dependencies and give that to other people.
 
 - **PyAV (`av`)**, pulled in by faster-whisper, ships FFmpeg libraries inside its wheels, built with GPL parts such as x264 and x265. film-proofreader decodes sound with your own `ffmpeg` program, but faster-whisper still imports PyAV.
-- **OpenCV (`opencv-python`)**, pulled in by RapidOCR, ships FFmpeg libraries (LGPL) and other third-party libraries inside its wheels; see its `LICENSE-3RD-PARTY.txt`.
+- **OpenCV (`opencv-python-headless`)**, pulled in by RapidOCR, ships FFmpeg libraries (LGPL) and other third-party libraries inside its wheels; see its `LICENSE-3RD-PARTY.txt`.
 - **NumPy** and **Shapely** wheels include libraries such as OpenBLAS (BSD), GCC runtime libraries (GPL with the runtime exception) and GEOS (LGPL).
 
 ## Separate programs you install yourself

@@ -1,6 +1,8 @@
 """Build the planted-fault films, check each one and print what was found.
 
-    python scripts/measure_accuracy.py out/flite
+    python scripts/measure_accuracy.py out/flite            (all four stories)
+    python scripts/measure_accuracy.py out/flite juice      (one story)
+    python scripts/measure_accuracy.py out/flite --summary  (add the parts up)
     FILM_PROOFREADER_VOICE=piper:voice.onnx python scripts/measure_accuracy.py out/piper
 """
 
@@ -36,10 +38,12 @@ def score(case, report) -> dict:
     }
 
 
-def main(folder: str) -> None:
+def main(folder: str, only: list) -> None:
     out = Path(folder)
     rows = []
     for case in cases():
+        if only and case.story.key not in only:
+            continue
         here = out / f"{case.story.key}-{case.fault}"
         film = case.build(here)
         started = time.time()
@@ -52,7 +56,15 @@ def main(folder: str) -> None:
         rows.append(row)
         print(f"{row['story']:<6} {row['fault']:<18} {row['found'] or '-':<13} "
               f"{row['seconds']:>5}s  {'; '.join(row['others'])}", flush=True)
-        (out / "results.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+        name = "-".join(["results", *only]) + ".json"
+        (out / name).write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    summarise(rows)
+
+
+def combine(folder: str) -> None:
+    rows = []
+    for part in sorted(Path(folder).glob("results*.json")):
+        rows += json.loads(part.read_text("utf-8"))
     summarise(rows)
 
 
@@ -78,4 +90,8 @@ def summarise(rows: list) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "out/accuracy")
+    target = sys.argv[1] if len(sys.argv) > 1 else "out/accuracy"
+    if sys.argv[2:] == ["--summary"]:
+        combine(target)
+    else:
+        main(target, sys.argv[2:])
