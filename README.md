@@ -146,6 +146,10 @@ Please read these before you trust it.
 
 Measured results, including what it missed, are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
+## What it found on our own adverts
+
+On eight finished adverts of our own it reported nothing as likely wrong and 29 things to check. Five pointed at real differences between a film and its script; we judged the other 24 to be false alarms, mostly names and short words the speech model heard differently (we checked against the pictures and captions, not by ear). The first version of these rules raised 166 findings on the same films, so read [the figures](docs/ACCURACY.md) before you rely on it.
+
 ## Privacy
 
 When you run it yourself, your film, script and names file stay on your computer. The tool makes no network requests while checking, with one exception: the first time, the speech model is downloaded from Hugging Face. After `film-proofreader models` it works offline. The HTML report contains pieces of your sound and picture, so share it as carefully as the film.
