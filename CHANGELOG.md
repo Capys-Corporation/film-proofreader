@@ -9,6 +9,7 @@ First version.
 - Names and web addresses, spoken and on screen.
 - On-screen words: misspellings, prices, captions, text shown too briefly.
 - Spelling, names, prices and reading time are judged only on lettering that behaves like a caption or title; other lettering is counted in one note.
+- Where whole lines are not heard, the tool listens a second time and compares what it hears then.
 - Small speech differences are grouped, one question per name, and "likely wrong" is kept for cases with little room for doubt.
 - Terminal summary, self-contained HTML report and JSON.
 - Command line, MCP server over stdio and a GitHub Action.

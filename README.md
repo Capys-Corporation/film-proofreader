@@ -114,7 +114,7 @@ The report is kept for 14 days; `artifact-name: ""` keeps nothing. The action ne
 
 ## What it judges, and what it only notes
 
-Films are full of lettering that is not a caption: a page someone is holding, a shop sign, an app screen. The text reader often gets it wrong, so **spelling, names and prices are judged only on lettering that behaves like a caption or title**: large enough, level, staying in one place, read the same way for at least 0.6 seconds, not cut off by the edge and not one line of a full page. All other lettering is counted and listed in one note, and under "not checked". A real spelling mistake there will not be reported as a finding.
+Films are full of lettering that is not a caption: a page someone is holding, a shop sign, an app screen. The text reader often gets it wrong, so **spelling, names and prices are judged only on lettering that behaves like a caption or title**: large enough, level, staying in one place, read the same way for at least 0.6 seconds, not cut off by the edge and not one line of a full page. A subtitle shown over such a page is still judged, when the voice says it or when it sits where the other subtitles sit. All other lettering is counted and listed in one note, and under "not checked". A real spelling mistake there will not be reported as a finding.
 
 **Too brief** means a caption or title shows for less time than reading it at 20 characters a second, or less than 0.8 seconds. A subtitle of words the voice is saying at that moment is never reported.
 
@@ -148,7 +148,9 @@ Measured results, including what it missed, are in [docs/ACCURACY.md](docs/ACCUR
 
 ## What it found on our own adverts
 
-On eight finished adverts of our own it reported nothing as likely wrong and 29 things to check. Five pointed at real differences between a film and its script; we judged the other 24 to be false alarms, mostly names and short words the speech model heard differently (we checked against the pictures and captions, not by ear). The first version of these rules raised 166 findings on the same films, so read [the figures](docs/ACCURACY.md) before you rely on it.
+On eight finished adverts of our own it reported nothing as likely wrong and 30 things to check. Five pointed at real differences between a film and its script; we judged the other 25 to be false alarms, mostly names and short words the speech model heard differently (we checked against the pictures and captions, not by ear).
+
+Then we planted mistakes in six of them. It noticed 141 of 143 differences between script and speech, and all 21 misspellings in captions and titles. It noticed none of the 23 misspellings in lettering inside the scene, such as app screens, which it does not judge. Read [the figures](docs/ACCURACY.md) before you rely on it.
 
 ## Privacy
 
