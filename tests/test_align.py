@@ -19,6 +19,7 @@ def test_a_dropped_sentence_stays_in_one_piece():
 def test_words_that_differ_only_in_spacing_match():
     assert groups("visit lemonwagon today", "visit lemon wagon today") == []
     assert groups("send an e mail now", "send an email now") == []
+    assert groups("visit abcjuice today", "visit a b c juice today") == []
 
 
 def test_one_swapped_word():

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-MAX_JOIN = 4
+MAX_JOIN = 6
 GAP_OPEN = 1.0
 GAP_MORE = 0.9
 
