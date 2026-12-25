@@ -172,3 +172,11 @@ def test_a_wide_title_that_nearly_fills_the_picture_is_not_cut_off():
                 for i in range(5)]
     found = onscreen.check(merged(readings), SCRIPT, NAMES)
     assert loud(found) == [("address-misspelt-on-screen", "likely-wrong")]
+
+
+def test_a_repeated_line_next_to_a_misheard_word_is_still_a_repeat():
+    script = ("Lemons are picked before sunrise each day. We check the cups and the cart "
+              "before we open.")
+    heard = ("Lemons are picked before sunrise each day. Lemons are picked before sunrise "
+             "each day. Reject the cups and the cart before we open.")
+    assert "words-repeated" in [name for name, _ in loud(compare(heard, script=script))]

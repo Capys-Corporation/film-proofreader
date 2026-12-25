@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import numpy as np
 
@@ -81,6 +82,19 @@ def _is_repeat(extra: list, canon: list, j1: int, j2: int) -> bool:
     before = canon[max(0, j1 - size):j1]
     after = canon[j2:j2 + size]
     return extra == before or extra == after
+
+
+def _peel_repeat(g, canon: list) -> list:
+    """A line said twice right beside a misheard word is two things, not one changed line."""
+    script, extra = g.i2 - g.i1, g.j2 - g.j1
+    if not script:
+        return [g]
+    for size in range(extra - 1, 2, -1):
+        if canon[g.j1:g.j1 + size] == canon[max(0, g.j1 - size):g.j1]:
+            return [replace(g, i2=g.i1, j2=g.j1 + size), replace(g, j1=g.j1 + size)]
+        if canon[g.j2 - size:g.j2] == canon[g.j2:g.j2 + size]:
+            return [replace(g, j2=g.j2 - size), replace(g, i1=g.i2, j1=g.j2 - size)]
+    return [g]
 
 
 def cut_at_end(audio: np.ndarray, heard: list) -> bool:
@@ -253,7 +267,7 @@ class Comparison:
         if len(self.s) >= 4 and matched < 0.3 * len(self.s):
             return [self._not_followed()]
         self.small: list = []  # (start, end, what differs)
-        for group in groups:
+        for group in [part for g in groups for part in _peel_repeat(g, self.h)]:
             finding = self._describe(group, spans, group.i2 >= tail)
             if finding:
                 out.append(finding)
