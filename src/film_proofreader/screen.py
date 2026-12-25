@@ -182,13 +182,15 @@ class Merger:
             )
             height = float(np.median([b.height for b in boxes])) / frame_height
             box = pick[0]
+            left = bool(frame_width) and box.x1 <= 0.01 * frame_width
+            right = bool(frame_width) and box.x2 >= 0.99 * frame_width
             out.append(ScreenText(
                 text=text, start=track.first, end=max(end, track.first + step), score=score,
                 height=height, readings=len(boxes), agreement=agreement,
                 box=(box.x1, box.y1, box.x2, box.y2), crop=pick[2],
                 background=2 * sum(r[3] for r in track.readings) > len(boxes),
-                cut_left=bool(frame_width) and box.x1 <= 0.01 * frame_width,
-                cut_right=bool(frame_width) and box.x2 >= 0.99 * frame_width,
+                cut_left=left and not right,  # touching both sides is a full-width title
+                cut_right=right and not left,
                 still=stays_still(boxes),
                 tilt=float(np.median([abs(b.angle) for b in boxes])),
             ))

@@ -165,3 +165,10 @@ def test_two_short_words_that_are_nearly_the_same_are_small():
     found = compare("We pay the text on the last day of the month.",
                     script="We pay the tax on the last day of the month.")
     assert loud(found) == [("small-speech-differences", "please-check")]
+
+
+def test_a_wide_title_that_nearly_fills_the_picture_is_not_cut_off():
+    readings = [(i * 0.4, [Box("lemonwagon.exampel", 0.98, 1.0, 1059.0, 717.0, 1146.0)])
+                for i in range(5)]
+    found = onscreen.check(merged(readings), SCRIPT, NAMES)
+    assert loud(found) == [("address-misspelt-on-screen", "likely-wrong")]
