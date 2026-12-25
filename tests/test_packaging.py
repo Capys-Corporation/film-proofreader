@@ -13,6 +13,8 @@ def read(name):
 def test_other_actions_are_pinned_to_full_commit_ids():
     for name in ("action.yml", ".github/workflows/tests.yml", "examples/workflow.yml", "README.md"):
         for used in re.findall(r"uses:\s*(\S+)", read(name)):
+            if used == "./" and name.endswith("tests.yml"):
+                continue  # our own Action, from this very commit
             if used.startswith("Capys-Corporation/"):
                 assert used.endswith("@v0.1.0"), used
             else:
