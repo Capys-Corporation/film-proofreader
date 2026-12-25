@@ -1,10 +1,10 @@
 """The whole tool on short films with real models. Run with: pytest -m models"""
 
 import pytest
-from films import HAVE_FFMPEG, font
+from films import HAVE_FFMPEG, font, page_film
 from scenarios import STORIES, Case, names_text, script_text, voice_available
 
-from film_proofreader.runner import check
+from film_proofreader.runner import Options, check
 
 pytestmark = [
     pytest.mark.models,
@@ -35,3 +35,10 @@ def test_a_clean_film_has_nothing_likely_wrong(tmp_path):
 ])
 def test_planted_faults_are_found(tmp_path, fault, expected):
     assert expected in run(tmp_path, fault)
+
+
+def test_slips_on_a_swaying_page_are_one_note(tmp_path):
+    film = page_film(tmp_path / "page.mp4")
+    report = check(str(film), None, None, Options(speech=False))
+    assert not [f for f in report.findings if f.level != "note"]
+    assert [f.id for f in report.findings if f.id == "lettering-not-judged"]

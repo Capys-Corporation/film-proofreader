@@ -140,3 +140,9 @@ def test_lost_words_the_captions_show_are_only_please_check():
 def test_lost_words_in_a_muddled_stretch_are_only_please_check():
     found = compare("Not one kettle in his holy ladder. We open at noon sharp today ok.")
     assert all(level != "likely-wrong" for _, level in loud(found))
+
+
+def test_a_line_read_while_it_slides_in_is_not_called_brief():
+    part = on_screen("cor forgotten things", start=1.0, end=1.2, y=900)
+    full = on_screen("A group for forgotten things", start=1.8, end=5.0, y=700)
+    assert loud(onscreen.check([part, full], None, [])) == []

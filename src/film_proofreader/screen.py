@@ -21,8 +21,9 @@ MIN_GAP = 0.4  # seconds between two readings while the picture keeps moving
 MAX_GAP = 1.6  # read again even if nothing seems to change
 MIN_SCORE = 0.6
 # this many pieces of text at once is a page or a screen full of text, where
-# only lettering at least twice the usual height is taken to be a caption
-DENSE = 9
+# only lettering clearly taller than the rest is taken to be a caption
+DENSE = 7
+HEADLINE = 1.4  # times the usual height
 
 
 @dataclass
@@ -137,7 +138,7 @@ class Merger:
         taken: set = set()
         usual = float(np.median([b.height for b in boxes])) if len(boxes) >= DENSE else 0.0
         for box, crop in zip(boxes, crops):
-            background = box.height < 2 * usual
+            background = box.height < HEADLINE * usual
             best, best_value = None, 0.0
             for i, track in enumerate(live):
                 if i in taken:

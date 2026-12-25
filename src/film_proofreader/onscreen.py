@@ -339,6 +339,9 @@ def check_brief(texts: list, known: set, heard: list = (), script_canon: str = "
             for other in texts
         ):
             continue  # part of an animation or a change of text
+        if any(other is not text and other.end >= text.start - 2 and other.start <= text.end + 2
+               and other.end - other.start > length and _mostly_in(text, other) for other in texts):
+            continue  # a piece of a longer line, caught while it moved
         out.append((text, _finding(
             text, "text-too-brief", PLEASE_CHECK,
             "Text is on screen too briefly to read",
@@ -349,6 +352,12 @@ def check_brief(texts: list, known: set, heard: list = (), script_canon: str = "
     return out
 
 
+def _mostly_in(part, whole) -> bool:
+    words = [plain(w) for w in _WORD.findall(part.text)]
+    there = {plain(w) for w in _WORD.findall(whole.text)}
+    return bool(words) and sum(w in there for w in words) >= 0.6 * len(words)
+
+
 def _same_place(a, b) -> bool:
     width = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
     height = min(a.box[3], b.box[3]) - max(a.box[1], b.box[1])
@@ -356,10 +365,40 @@ def _same_place(a, b) -> bool:
     return width > 0 and height > 0 and width * height > 0.5 * smaller
 
 
+def _distinct(pieces: list) -> list:
+    """One entry for lettering that was read again and again while it moved."""
+    kept: list = []  # (squashed text, last time seen, piece)
+    for piece in pieces:
+        key = squash(piece.text)
+        for entry in kept:
+            if piece.start - entry[1] <= 3.0 and (
+                key in entry[0] or entry[0] in key
+                or edit_distance(key, entry[0]) <= 0.3 * max(len(key), len(entry[0]))
+            ):
+                entry[1] = max(entry[1], piece.end)
+                break
+        else:
+            kept.append([key, piece.end, piece])
+    return [entry[2] for entry in kept]
+
+
+def _moments(pieces: list) -> str:
+    """The stretches of the film where that lettering shows."""
+    stretches: list = []
+    for piece in pieces:  # in order of appearance
+        if stretches and piece.start <= stretches[-1][1] + 2.0:
+            stretches[-1][1] = max(stretches[-1][1], piece.end)
+        else:
+            stretches.append([piece.start, piece.end])
+    listed = ", ".join(span(a, b) for a, b in stretches[:8])
+    return listed + (f" and {len(stretches) - 8} more" if len(stretches) > 8 else "")
+
+
 def _not_judged(pieces: list, doubts: list) -> Finding:
     """One note for all the lettering whose spelling was not judged."""
-    moments = [timestamp(t.start) for t in pieces]
-    listed = ", ".join(moments[:12]) + (f" and {len(moments) - 12} more" if len(moments) > 12 else "")
+    listed = _moments(pieces)
+    where = span(pieces[0].start, max(t.end for t in pieces))
+    pieces = _distinct(pieces)
     seen = list(dict.fromkeys(doubts))
     evidence = ", ".join(f'"{w}"' for w in seen[:12])
     if len(seen) > 12:
@@ -370,8 +409,8 @@ def _not_judged(pieces: list, doubts: list) -> Finding:
         title="Lettering inside the scene was not judged",
         detail=f"{len(pieces)} {'piece' if one else 'pieces'} of small, moving, tilted, "
                f"handwritten or half-hidden lettering {'was' if one else 'were'} not judged for "
-               f"spelling, names or prices, first seen at {listed}.",
-        where=span(pieces[0].start, max(t.end for t in pieces)),
+               f"spelling, names or prices. Seen at {listed}.",
+        where=where,
         evidence=f"looked odd: {evidence}" if evidence else "",
         howToFix="If that lettering matters, read it yourself.", start=pieces[0].start,
         pictures=[p for t in pieces[:3] for p in _picture(t)],

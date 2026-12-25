@@ -79,3 +79,33 @@ def captioned_film(path: Path, captions: list, seconds: float, sound: Path | Non
 
 def _escape(value: str) -> str:
     return value.replace("\\", "/").replace(":", "\\:")
+
+
+def page_film(path: Path, seconds: float = 5.0, title: str = "Fresh juice every morning") -> Path:
+    """A shopping list full of slips, swaying through the picture under a still title."""
+    folder = path.parent
+    lines = [
+        "Shopping for Satirday", "two loves of bred", "a bottel of mlik", "three ripe mangoe",
+        "washing powdr", "candels for the cake", "ring the plumer", "collect the parsel",
+    ]
+    draw = []
+    for number, line in enumerate(lines):
+        note = folder / f"{path.stem}-page{number}.txt"
+        note.write_text(line, encoding="utf-8")
+        draw.append(
+            f"drawtext=fontfile='{_escape(font())}':textfile='{_escape(str(note))}':"
+            f"fontsize=34:fontcolor=black:x=30:y={40 + number * 62}"
+        )
+    heading = folder / f"{path.stem}-title.txt"
+    heading.write_text(title, encoding="utf-8")
+    graph = (
+        f"color=white:size=480x560:rate=25:duration={seconds},{','.join(draw)},format=rgba,"
+        "rotate=a='0.12+0.04*sin(2*t)':ow=620:oh=660:c=none[page];"
+        f"gradients=size=720x1280:rate=25:speed=0.01:c0=0x1b3a4b:c1=0x6b4226:duration={seconds}[back];"
+        "[back][page]overlay=x='20+24*t':y='380+18*t',"
+        f"drawtext=fontfile='{_escape(font())}':textfile='{_escape(str(heading))}':fontsize=46:"
+        "fontcolor=white:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h*0.12"
+    )
+    ffmpeg("-filter_complex", graph, "-t", f"{seconds}", "-c:v", "libx264", "-preset", "veryfast",
+           "-pix_fmt", "yuv420p", path)
+    return path
