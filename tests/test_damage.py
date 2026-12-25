@@ -87,8 +87,9 @@ def test_command_line_exit_codes_and_outputs(clean, tmp_path, capsys, monkeypatc
     assert any("Spoken words" in item for item in data["notChecked"])
 
     zeroed = zero_second_half(clean, tmp_path / "zeroed.mp4")
+    capsys.readouterr()
     assert main(["check", str(zeroed), "--json", "-", "--no-report", *quick]) == 1
-    assert json.loads(capsys.readouterr().out.split("\n", 0)[0] or "{}")["summary"]["likelyWrong"] >= 1
+    assert json.loads(capsys.readouterr().out)["summary"]["likelyWrong"] >= 1
 
 
 def test_could_not_check_is_exit_code_2(tmp_path, capsys):
