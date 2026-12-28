@@ -1,8 +1,9 @@
-"""Fetch the speech model: over https, to a known size, checked by fingerprint.
+"""Fetch the speech models: over https, to a known size, checked by fingerprint.
 
-The two default models are pinned to one revision of their repository on Hugging
-Face, and each file must match the size and SHA-256 written here. Any other
-model name is passed to faster-whisper, which downloads it without this check.
+The two Whisper models are pinned to one revision of their repository on Hugging
+Face. The second listener comes as one archive from a GitHub release. Each file
+must match the size and SHA-256 written here. Any other model name is passed to
+faster-whisper, which downloads it without this check.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import tarfile
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -44,6 +46,29 @@ KNOWN = {
         ("model.bin", 483546902, "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671"),
     )),
 }
+
+
+@dataclass(frozen=True)
+class Archive:
+    """Files taken by name out of one downloaded .tar.bz2; nothing else is unpacked."""
+
+    url: str
+    size: int
+    sha256: str
+    inside: str  # the folder in the archive
+    files: tuple  # (name, size in bytes, sha256)
+
+
+# NVIDIA parakeet-tdt_ctc-110m (CC BY 4.0), its CTC part, converted to ONNX with
+# whole numbers for weights by the sherpa-onnx project.
+SECOND = Archive(
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+    "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2",
+    104337827, "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b",
+    "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", (
+        ("model.int8.onnx", 131652171, "9177a9146cf32ee0cc8152276ef95116f312018d316be37ccf57f7efea81fc1a"),
+        ("tokens.txt", 9953, "450e56bd2f036fe5b6aa821865838cc5aa9d8b0106134ce9a9ba0664abe6cd10"),
+    ))
 
 
 def default_model(language: str) -> str:
@@ -128,7 +153,32 @@ def fetch(name: str, model: Model, root: Path, opener=open_url, say=lambda messa
     return folder
 
 
-def ensure(name: str) -> Path:
+def fetch_archive(archive: Archive, root: Path, opener=open_url, say=lambda message: None) -> Path:
+    folder = Path(root) / f"second-{archive.sha256[:12]}"
+    if all((folder / n).is_file() and (folder / n).stat().st_size == size for n, size, _ in archive.files):
+        return folder
+    folder.mkdir(parents=True, exist_ok=True)
+    packed = folder / "download.tar.bz2"
+    _download(archive.url, packed, archive.size, archive.sha256, opener, say)
+    with tarfile.open(packed, "r:bz2") as tar:
+        members = {m.name.removeprefix("./"): m for m in tar if m.isfile()}
+        for name, size, sha256 in archive.files:
+            member = members.get(f"{archive.inside}/{name}")
+            if member is None or member.size != size:
+                raise DownloadError(f"{name} is not in the download as expected; nothing was kept")
+            part = folder / f"{name}.part"
+            with tar.extractfile(member) as source, open(part, "wb") as out:
+                while block := source.read(1 << 20):
+                    out.write(block)
+            if _sha256(part) != sha256:
+                part.unlink()
+                raise DownloadError(f"{name} does not match its fingerprint; nothing was kept")
+            os.replace(part, folder / name)
+    packed.unlink()
+    return folder
+
+
+def _progress():
     seen = [""]
 
     def say(message):
@@ -138,4 +188,12 @@ def ensure(name: str) -> Path:
             seen[0] = step
             print(f"... {message}", file=sys.stderr, flush=True)
 
-    return fetch(name, KNOWN[name], cache_root(), say=say)
+    return say
+
+
+def ensure(name: str) -> Path:
+    return fetch(name, KNOWN[name], cache_root(), say=_progress())
+
+
+def ensure_second() -> Path:
+    return fetch_archive(SECOND, cache_root(), say=_progress())

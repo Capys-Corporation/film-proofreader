@@ -180,3 +180,112 @@ def test_a_repeated_line_next_to_a_misheard_word_is_still_a_repeat():
     heard = ("Lemons are picked before sunrise each day. Lemons are picked before sunrise "
              "each day. Reject the cups and the cart before we open.")
     assert "words-repeated" in [name for name, _ in loud(compare(heard, script=script))]
+
+
+def test_a_word_with_something_slid_over_its_end_is_not_a_misspelling():
+    whole = Box("December", 0.99, 106, 190, 332, 237)
+    half = Box("Decen", 0.99, 106, 190, 247, 236)
+    readings = [(0.0, [whole]), *((0.4 + i * 0.4, [half]) for i in range(5))]
+    assert loud(onscreen.check(merged(readings), SCRIPT, NAMES)) == []
+    # a slip of the same length in the same place is still one
+    slip = Box("Decembre", 0.99, 106, 190, 332, 237)
+    readings = [(0.0, [whole]), *((0.4 + i * 0.4, [slip]) for i in range(5))]
+    assert loud(onscreen.check(merged(readings), SCRIPT, NAMES)) == [("possible-misspelling", "please-check")]
+
+
+def test_the_number_of_a_step_before_a_heading_is_not_a_changed_word():
+    script = parse_script("Turn it, or write on it. Hold a message to react.")
+    shown = on_screen("7 Hold a message", start=3.0, end=9.0)
+    assert loud(onscreen.check([shown], script, [])) == []
+    # but a number that replaces a number is
+    script = parse_script("Get 2 cups of lemonade for the price of one.")
+    shown = on_screen("3 cups of lemonade", start=3.0, end=9.0)
+    assert loud(onscreen.check([shown], script, [])) == [("screen-text-differs-from-script", "please-check")]
+
+
+def test_a_heading_inside_an_app_screen_is_not_held_against_the_script():
+    script = parse_script("Lock or delete it. Locking needs a PIN first.")
+    said = words("Lock or delete it. Locking needs a PIN first.", start=1.0)
+    page = [on_screen(f"Row number {n} of the list", start=2.0, end=5.0, y=100.0 + 60 * n) for n in range(8)]
+    heading = on_screen("Set a PIN first", start=2.6, end=4.2, y=700.0)
+    for text in [*page, heading]:
+        text.background = True
+    assert loud(onscreen.check([*page, heading], script, [], said)) == []
+
+
+def test_a_line_caught_twice_while_it_slides_in_is_not_called_brief():
+    part = on_screen("cor forgotten things", start=4.8, end=5.0, y=900)
+    full = on_screen("A support group for forgotten things", start=6.4, end=6.6, y=905)
+    said = words("Welcome to a support group for forgotten things", start=5.0)
+    assert ("text-too-brief", "please-check") not in loud(onscreen.check([part, full], None, [], said))
+
+
+def test_a_name_read_together_with_the_word_beside_it_is_the_name():
+    assert loud(onscreen.check([on_screen("InLemonWagon, tap once")], SCRIPT, NAMES)) == []
+    assert loud(onscreen.check([on_screen("LemonWagon.Free today")], SCRIPT, NAMES)) == []
+    # letters that are no word of their own are still a slip in the name
+    assert [f for f, _ in loud(onscreen.check([on_screen("LemonWagonn")], SCRIPT, NAMES))] == ["name-misspelt-on-screen"]
+
+
+def test_a_star_in_the_picture_read_as_a_sign_is_not_a_changed_word():
+    script = parse_script("See your month on the calendar.")
+    assert loud(onscreen.check([on_screen("+ on the calendar.")], script, [])) == []
+    assert loud(onscreen.check([on_screen("See your week on the calendar.")], script, [])) == [
+        ("screen-text-differs-from-script", "please-check")]
+
+
+def test_a_number_that_runs_on_in_the_next_caption_is_not_another_number():
+    script = parse_script("That is our four thousand, eight hundred and fifty rand.")
+    captions = [on_screen("That is our four thousand,", 1.0, 2.5), on_screen("eight hundred and fifty rand.", 2.6, 4.5)]
+    assert loud(onscreen.check(captions, script, [])) == []
+    wrong = [on_screen("That is our five thousand,", 1.0, 2.5)]
+    assert loud(onscreen.check(wrong, script, [])) == [("screen-text-differs-from-script", "please-check")]
+
+
+def test_a_comma_can_stand_before_the_cents():
+    assert loud(onscreen.check([on_screen("Large cup R 20,00")], SCRIPT, NAMES)) == []
+    found = onscreen.check([on_screen("Large cup R 28,00")], SCRIPT, NAMES)
+    assert loud(found) == [("price-not-in-script", "please-check")] and '"R28"' in found[0].evidence
+
+
+def test_the_amounts_in_a_list_of_an_app_are_not_prices_of_the_advert():
+    rows = [on_screen(f"R {n},00", 1.0, 4.0, y=100.0 * i) for i, n in enumerate((350, 500, 650, 950))]
+    assert loud(onscreen.check(rows, SCRIPT, NAMES)) == []
+
+
+
+def test_a_small_a_read_together_with_the_word_beside_it_is_not_a_misspelling():
+    script = parse_script("Your pots want a night off. Give the pots a break.")
+    shown = [on_screen("Your pots wanta", 0.0, 3.0), on_screen("night off.", 0.0, 3.0, y=200.0),
+             on_screen("Give the pots", 4.0, 7.0), on_screen("abreak.", 4.0, 7.0, y=200.0)]
+    assert loud(onscreen.check(shown, script, [])) == []
+    assert loud(onscreen.check([on_screen("Your pots wantt", 0.0, 3.0)], script, [])) != []
+
+
+def test_a_star_behind_a_caption_is_not_a_changed_word():
+    script = parse_script("What should your CV wear? Try Modern, Classic or Minimal.")
+    assert loud(onscreen.check([on_screen("your CV wear? +")], script, [])) == []
+
+
+def test_a_line_that_something_slides_over_is_not_a_misspelling():
+    script = parse_script("Use keywords from the job advert.")
+    before = on_screen("Keywords from the job", 1.0, 3.0)
+    after = on_screen("Keywords fron", 3.2, 6.0)
+    assert loud(onscreen.check([before, after], script, [])) == []
+    assert loud(onscreen.check([after], script, [])) == [("screen-word-differs-from-script", "likely-wrong")]
+
+
+def test_text_that_shows_long_enough_elsewhere_is_not_too_brief():
+    first, flash = on_screen("How many feeds a day?", 0.0, 2.5), on_screen("How many feeds a day?", 18.0, 18.2)
+    assert loud(onscreen.check([first, flash], None, [])) == []
+    assert loud(onscreen.check([flash], None, [])) == [("text-too-brief", "please-check")]
+
+
+def test_a_second_price_beside_the_price_of_the_script_is_another_offer():
+    both = [on_screen("R20", 1.0, 4.0), on_screen("R30", 1.0, 4.0, y=300.0)]
+    assert loud(onscreen.check(both, SCRIPT, NAMES)) == []
+    assert loud(onscreen.check(both[1:], SCRIPT, NAMES)) == [("price-not-in-script", "please-check")]
+
+
+def test_names_of_file_types_are_words():
+    assert loud(onscreen.check([on_screen("Download as docx or pdf")], None, [])) == []

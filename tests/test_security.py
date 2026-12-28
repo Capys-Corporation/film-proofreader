@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+import tarfile
 import time
 import unicodedata
 from pathlib import Path
@@ -265,6 +266,46 @@ def test_a_wrong_or_oversized_model_is_refused(tmp_path, served):
     assert not list(tmp_path.rglob("model.bin*"))
 
 
+def _packed(files: dict, folder: str = "a-model") -> bytes:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:bz2") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(f"./{folder}/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def _archive(packed: bytes, files: dict):
+    from film_proofreader.models import Archive
+
+    return Archive("https://models.example/a-model.tar.bz2", len(packed), hashlib.sha256(packed).hexdigest(), "a-model",
+                   tuple((n, len(d), hashlib.sha256(d).hexdigest()) for n, d in files.items()))
+
+
+def test_only_the_named_files_leave_a_downloaded_archive(tmp_path):
+    from film_proofreader import models
+
+    wanted = {"model.int8.onnx": b"weights", "tokens.txt": b"a 0"}
+    packed = _packed({**wanted, "../../escape.txt": b"no", "extra.sh": b"no"})
+    server = FakeServer({"a-model.tar.bz2": packed})
+    folder = models.fetch_archive(_archive(packed, wanted), tmp_path, server)
+    assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == ["model.int8.onnx", "tokens.txt"]
+    assert (folder / "tokens.txt").read_bytes() == b"a 0"
+    models.fetch_archive(_archive(packed, wanted), tmp_path, server)
+    assert len(server.asked) == 1  # the second time nothing is downloaded
+
+
+def test_a_file_changed_inside_an_archive_is_refused(tmp_path):
+    from film_proofreader import models
+
+    packed = _packed({"model.int8.onnx": b"weightz", "tokens.txt": b"a 0"})
+    spec = _archive(packed, {"model.int8.onnx": b"weights", "tokens.txt": b"a 0"})
+    with pytest.raises(models.DownloadError):
+        models.fetch_archive(spec, tmp_path, FakeServer({"a-model.tar.bz2": packed}))
+    assert not list(tmp_path.rglob("*.onnx*"))
+
+
 def test_downloads_refuse_to_leave_https():
     from film_proofreader import models
 
@@ -281,6 +322,9 @@ def test_the_named_models_have_full_fingerprints():
         assert len(spec.revision) == 40
         assert all(len(sha) == 64 and size > 0 for _, size, sha in spec.files)
         assert "model.bin" in [name for name, _, _ in spec.files]
+    second = models.SECOND
+    assert second.url.startswith("https://") and len(second.sha256) == 64 and second.size > 0
+    assert all(len(sha) == 64 and size > 0 for _, size, sha in second.files)
 
 
 def test_the_assistant_is_told_that_film_words_are_data():

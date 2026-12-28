@@ -26,6 +26,7 @@ class Options:
     speech: bool = True
     screen: bool = True
     threads: int = 0
+    second: bool = True  # a second listener for whatever the first one heard differently
 
 
 def read_text(path: str) -> str:
@@ -142,9 +143,12 @@ def _check_speech(report, info, script, names, options, say) -> None:
             piece = audio[int(start * media_tools.SAMPLE_RATE):int(end * media_tools.SAMPLE_RATE)]
             return recogniser.words(piece, vad=False, offset=start)
 
-        comparison = Comparison(script, heard, names, audio, relisten)
+        sound = _listen_again(report, audio, options, say)
+        comparison = Comparison(script, heard, names, audio, relisten, sound)
         report.add(*comparison.findings())
         report.heard = comparison.heard  # with what the second listen added
+        if sound is not None:
+            report.facts["listeners"] = f"2; {comparison.settled} doubt(s) of the first settled by the second"
     else:
         if names:
             report.add(*names_without_script(heard, names, audio))
@@ -157,6 +161,24 @@ def _check_speech(report, info, script, names, options, say) -> None:
                 howToFix="Add at least half a second of picture and sound after the last word.",
                 start=audio.size / media_tools.SAMPLE_RATE,
             ))
+
+
+def _listen_again(report, audio, options, say):
+    """What the second listener makes of the film, or None."""
+    if not options.second:
+        report.skip("Second listener: switched off, so expect more false alarms.")
+        return None
+    if options.language != "en":
+        report.skip("Second listener: it only knows English, so expect more false alarms.")
+        return None
+    try:
+        from .fit import SecondListener
+
+        say("listening with the second model")
+        return SecondListener(threads=options.threads).listen(audio)
+    except Exception as error:  # the first listener's findings still count
+        report.skip(f"Second listener: it could not run, so expect more false alarms ({error}).")
+        return None
 
 
 def _check_screen(report, info, script, names, options, say) -> None:

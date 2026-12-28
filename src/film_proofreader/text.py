@@ -56,6 +56,8 @@ SHORTENINGS = {
     "euros": "euro", "percentage": "percent",
 }
 FILLERS = {"um", "uh", "erm", "er", "mm", "hmm", "mhm"}
+# "Shhh!", "Psst", "Brrr": sounds that no speech model writes down as a word
+_NOISE = re.compile(r"s+h+|p+s+t+|h+m+|m{2,}|b+r{2,}|g+r{2,}|z{2,}|t+s+k+|p+f+t*")
 
 # Words that sound the same cannot be told apart by listening.
 SOUND_ALIKES = {
@@ -91,7 +93,9 @@ SPELLING_WORDS = {
     "offence": "offense", "mum": "mom", "mums": "moms", "enrol": "enroll",
     "cosy": "cozy", "draught": "draft", "storey": "story", "kerb": "curb",
     "plough": "plow", "ageing": "aging", "judgement": "judgment",
-    "acknowledgement": "acknowledgment",
+    "acknowledgement": "acknowledgment", "aeroplane": "airplane", "aeroplanes": "airplanes",
+    "spelt": "spelled", "learnt": "learned", "burnt": "burned", "dreamt": "dreamed", "leapt": "leaped",
+    "dialler": "dialer", "diallers": "dialers", "yoghurt": "yogurt", "doughnut": "donut",
 }
 _ISE = re.compile(r"(?<=[a-z]{3})([iy])s(e|es|ed|ing|er|ers|ation|ations)$")
 
@@ -219,7 +223,7 @@ def _expand(words: list) -> list:
         for part in split_word(word):
             part = SHORTENINGS.get(part, part)
             for piece in CONTRACTIONS.get(part, part).split():
-                if piece not in FILLERS:
+                if piece not in FILLERS and not _NOISE.fullmatch(piece):
                     parts.append((piece, index))
     # "R" on its own followed by a number is the rand sign.
     fixed: list = []
@@ -388,3 +392,56 @@ def edit_distance(a: str, b: str, limit: int = 99) -> int:
                 row[j] = min(row[j], two_back[j - 2] + 1)
         two_back, previous = previous, row
     return previous[-1]
+
+
+_ONES = list(UNITS)
+_TENS = {value: word for word, value in TENS.items()}
+
+
+def number_words(number: int) -> str:
+    """20 -> "twenty", 4850 -> "four thousand eight hundred and fifty"."""
+    if number < 20:
+        return _ONES[number]
+    if number < 100:
+        return _TENS[number // 10 * 10] + (f" {_ONES[number % 10]}" if number % 10 else "")
+    for size, name in ((1_000_000, "million"), (1_000, "thousand"), (100, "hundred")):
+        if number >= size:
+            break
+    if number >= 1_000_000_000:
+        return " ".join(_ONES[int(c)] for c in str(number))
+    head, rest = divmod(number, size)
+    joint = " and " if 0 < rest < 100 else " "
+    return f"{number_words(head)} {name}" + (joint + number_words(rest) if rest else "")
+
+
+def _aloud(word: str) -> list:
+    """The ways one written word may be said, in plain letters."""
+    bare = word.strip(" \t\n\"'()[]{}<>*_~`|.,;:!?\u201c\u201d\u2018\u2019\u2026-\u2013\u2014")
+    if any(c.isdigit() for c in bare) or any(c in bare for c in "&%@+$£€"):
+        ways = [" ".join(number_words(int(p)) if p.isdigit() else p for p in canon_list(word))]
+        year = re.fullmatch(r"(1[1-9]|20)(\d\d)", bare)
+        if year and year.group(2) != "00":
+            ways.append(f"{number_words(int(year.group(1)))} {number_words(int(year.group(2)))}")
+        return ways
+    if is_address(bare):
+        parts = re.sub(r"^https?://", "", plain(bare)).replace("/", " slash ").replace("@", " at ")
+        ways = []
+        for ending in ("z a", "zed a", "z"):  # South African addresses; the last "a" is often swallowed
+            for dot in (" dot ", " "):
+                said = parts.replace("-", " ").replace(".", dot)
+                ways.append(" ".join(re.sub(r"\bza\b", ending, said).split()))
+        return list(dict.fromkeys(ways))
+    if len(bare) <= 4 and bare.isupper() and bare.isalpha() and (len(bare) == 2 or not re.search("[AEIOU]", bare)):
+        return [" ".join(bare.lower()), bare.lower()]  # an abbreviation: letter by letter, or as a word
+    text = re.sub(r"[^a-z']+", " ", plain(bare)).strip()
+    return [text] if text else []
+
+
+def said_aloud(words: list, most: int = 6) -> list:
+    """Written words -> the ways they may be said, in plain letters, likeliest first."""
+    ways = [""]
+    for word in words:
+        options = _aloud(word)
+        if options:
+            ways = [f"{way} {option}".strip() for option in options for way in ways][:most]
+    return ways

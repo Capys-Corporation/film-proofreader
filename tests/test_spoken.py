@@ -167,3 +167,12 @@ def test_words_from_the_second_listen_are_kept_for_the_other_checks():
     times = [w.start for w in comparison.heard]
     assert times == sorted(times)
     assert len(calls) < 6
+
+
+def test_one_address_heard_badly_in_two_places_is_one_finding():
+    script = parse_script("Start free at lemon.co.za.")
+    names = parse_names("Lemon\nlemon.co.za\n")
+    found = Comparison(script, words("Start free at Katmas dot co dot zed."), names).findings()
+    asked = [f for f in found if f.level != "note"]
+    assert [f.id for f in asked] == ["address-heard-differently"]
+    assert "lemon.co.za" in asked[0].title and "Katmas" in asked[0].evidence

@@ -16,7 +16,7 @@ def test_other_actions_are_pinned_to_full_commit_ids():
             if used == "./" and name.endswith("tests.yml"):
                 continue  # our own Action, from this very commit
             if used.startswith("Capys-Corporation/"):
-                assert used.endswith("@v0.1.0"), used
+                assert used.endswith("@v0.2.0"), used
             else:
                 assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", used), f"{name}: {used}"
 

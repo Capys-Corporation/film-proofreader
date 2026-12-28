@@ -10,6 +10,7 @@ import numpy as np
 from .align import align, differences
 from .media import SAMPLE_RATE
 from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Clip, Finding, span, timestamp
+from .second import SecondOpinion
 from .speech import clip_wav, level_db
 from .text import Tok, canon_list, edit_distance, tokens
 
@@ -119,6 +120,10 @@ when where why hi hey very too also all any one more out up off let get got go
 """.split())
 # parts of numbers, prices and addresses are never brushed aside
 KEPT = frozenset("dot at slash point percent rand dollar pound euro cent cents".split())
+SMALL_SOUNDS = frozenset("""
+oh ow ah ooh aah uh um er eh hmm ha hey ag aw ouch wow whoa yo ugh phew
+eish sho yoh haibo hayibo jislaaik aikona
+""".split())
 INTERJECTIONS = frozenset("oh ow ah ooh uh um er hmm ha hey so well".split())
 
 
@@ -197,13 +202,21 @@ def _once_for_each_name(findings: list) -> list:
 
 
 class Comparison:
-    def __init__(self, script, heard: list, names: list, audio=None, relisten=None):
-        """`relisten(start, end)` returns words for that stretch, or None."""
+    def __init__(self, script, heard: list, names: list, audio=None, relisten=None, sound=None):
+        """`relisten(start, end)` returns words for that stretch, or None.
+
+        `sound` is what the second listener made of the film (fit.Sound).
+        """
         self.script, self.names = script, names
         self.audio, self.relisten = audio, relisten
         self.script_toks = _use_accepted_forms(tokens(script.words), names)
         self.s = [t.canon for t in self.script_toks]
+        self.second = SecondOpinion(script.words, self.script_toks, names, sound,
+                                    lambda toks: _use_accepted_forms(toks, names)) if sound is not None else None
+        self.settled = 0  # differences that the second listener settled for the script
         self._line_up(heard)
+        # script words that the first listener wrote down, before anything is taken over
+        self.first_had = {i for op in self.ops if op.kind == "match" for i in range(op.i1, op.i2)}
         self.end = (audio.size / SAMPLE_RATE) if audio is not None else (heard[-1].end if heard else 0.0)
 
     def _line_up(self, heard: list) -> None:
@@ -238,7 +251,34 @@ class Comparison:
                 return True
         return False
 
-    # -- a second listen ------------------------------------------------
+    # -- a second listener and a second listen --------------------------
+    def _take_over(self) -> None:
+        """Where the first listener lost the thread and the second did not, use the second's words.
+
+        Unscripted words come along with the others, so a difference inside such a
+        passage is still found.
+        """
+        tried: set = set()
+        for _ in range(12):
+            for g in differences(self.ops, self.s, self.h):
+                key = (g.i1, g.i2)
+                if g.i2 - g.i1 < 3 or key in tried:
+                    continue
+                tried.add(key)
+                found = self.second.passage(g.i1, g.i2)
+                if not found or found[2] <= sum(w in self.h[g.j1:g.j2] for w in self.s[g.i1:g.i2]):
+                    continue
+                i1, i2, _, words = found
+                places = {i: op for op in self.ops if op.kind == "match" for i in range(op.i1, op.i2)}
+                if (i1 > 0 and i1 - 1 not in places) or (i2 < len(self.s) and i2 not in places):
+                    continue
+                first = self.heard_toks[places[i1 - 1].j2 - 1].src_end + 1 if i1 > 0 else 0
+                last = self.heard_toks[places[i2].j1].src if i2 < len(self.s) else len(self.heard)
+                self._line_up([*self.heard[:first], *words, *self.heard[last:]])
+                break
+            else:
+                return
+
     def _listen_again(self) -> None:
         """Listen once more where whole lines are missing, and add what is heard there.
 
@@ -254,7 +294,9 @@ class Comparison:
                 if g.i2 - g.i1 < 4 and not self._whole_sentence(g.i1, g.i2):
                     continue
                 tried.add(key)
-                words = self._second_listen(g.i1, g.i2, g.j1)
+                words = self.second.heard_there(g.i1, g.i2) if self.second else []
+                if not words and self.relisten is not None:
+                    words = self._second_listen(g.i1, g.i2, g.j1)
                 if words:
                     at = self.heard_toks[g.j1].src if g.j1 < len(self.heard_toks) else len(self.heard)
                     self._line_up([*self.heard[:at], *words, *self.heard[at:]])
@@ -291,6 +333,8 @@ class Comparison:
 
     # -- findings -------------------------------------------------------
     def findings(self) -> list:
+        if not self.h and self.second is not None and self.second.share >= 0.3:
+            self._line_up(self.second.heard)
         if not self.h:
             return [Finding(
                 id="no-speech-heard",
@@ -301,7 +345,9 @@ class Comparison:
                 howToFix="Check that the voice track is in the export and loud enough to follow.",
                 start=0.0,
             )]
-        if self.relisten is not None:
+        if self.second is not None:
+            self._take_over()
+        if self.relisten is not None or self.second is not None:
             self._listen_again()
         out: list = []
         spans = _name_spans(self.s, self.names)
@@ -309,18 +355,52 @@ class Comparison:
         tail = len(self.s)
         matched = sum(op.i2 - op.i1 for op in self.ops if op.kind == "match")
         if len(self.s) >= 4 and matched < 0.3 * len(self.s):
-            return [self._not_followed()]
+            if self.second is None or self.second.share < 0.3:
+                return [self._not_followed()]
+            # the second listener followed it: take its words as the ones to compare
+            self._line_up(self.second.heard)
+            groups = differences(self.ops, self.s, self.h)
         self.small: list = []  # (start, end, what differs)
+        self.sounds: list = []  # the same for "hey" and "ooh"
         for group in [part for g in groups for part in _peel_repeat(g, self.h)]:
+            if self.second is not None and (self._first_had_it(group) or self.second.agrees(
+                    group.i1, group.i2, self.h[group.j1:group.j2])):
+                self.settled += 1
+                continue
+            group = self._narrowed(group)
             finding = self._describe(group, spans, group.i2 >= tail)
             if finding:
                 out.append(finding)
         out = _once_for_each_name(out)
         if self.small:
             out.append(self._small_ones())
+        if self.sounds:
+            out.append(Finding(
+                id="small-sounds", level=NOTE, title="Small sounds were heard differently",
+                detail="Speech models often leave out sounds such as \"hey\" and \"ooh\", so this is not "
+                       "taken for a difference.",
+                where=span(self.sounds[0][0], self.sounds[-1][1]),
+                evidence="; ".join(f"{what} at {timestamp(at)}" for at, _, what in self.sounds),
+                howToFix="Listen if one of them matters.", start=self.sounds[0][0],
+            ))
         out.extend(self._cut_off(out))
         out.extend(self._names_to_listen_to(spans, groups))
         return out
+
+    def _first_had_it(self, g) -> bool:
+        """In a passage taken from the second listener: did the first write the script's words?"""
+        return g.i1 < g.i2 and g.j2 - g.j1 <= g.i2 - g.i1 and all(i in self.first_had for i in range(g.i1, g.i2))
+
+    def _narrowed(self, g):
+        """Leave out the words at either side that the second listener did find."""
+        if self.second is None or g.i2 - g.i1 != g.j2 - g.j1:
+            return g  # which heard words belong to which is only clear when they are as many
+        i1, i2 = self.second.narrow(g.i1, g.i2)
+        for i in [*range(g.i1, i1), *range(i2, g.i2)]:
+            said, wanted = self.h[g.j1 + i - g.i1], self.s[i]
+            if edit_distance(said, wanted, 9) > len(wanted) / 2:
+                return g  # other words were heard there, and the report must show them
+        return replace(g, i1=i1, i2=i2, j1=g.j1 + i1 - g.i1, j2=g.j2 - (g.i2 - i2))
 
     def _not_followed(self) -> Finding:
         return Finding(
@@ -371,7 +451,8 @@ class Comparison:
         covered = {i for a, b, _ in touched for i in range(a, b)}
         outside = sum(1 for i in range(g.i1, g.i2) if i not in covered)
         # a whole lost line that happens to hold a name is not a question of pronunciation
-        names = [n for _, _, n in touched] if outside < 3 else []
+        # a brand inside its own web address is one question: the address
+        names = [n for _, _, n in sorted(touched, key=lambda t: t[0] - t[1])] if outside < 3 else []
         probability = self._probability(g.j1, g.j2)
 
         def make(kind, level, title, detail, evidence, fix):
@@ -399,6 +480,10 @@ class Comparison:
             )
 
         repeated = not script_part and _is_repeat(heard_part, self.h, g.j1, g.j2)
+        # a model that never met "Eish!" writes some other short word
+        if all(w in SMALL_SOUNDS for w in script_part or heard_part) and len(heard_part) <= max(1, len(script_part)):
+            self.sounds.append((start, end, f'"{written or said}"'))
+            return None
         if _is_small(script_part, heard_part) and not (repeated and len(heard_part) > 1):
             if not heard_part:
                 what = f'"{written}" not heard'
@@ -454,11 +539,19 @@ class Comparison:
                 "Record the line as written, or update the script.",
             )
         unsure = probability < 0.5
+        title = "Please listen: heard differently from the script"
+        detail = "Speech recognition heard something else here" + (" and was not sure of it." if unsure else ".")
+        if self.second is not None:
+            other = self.second.said_there(g.i1, g.i2)
+            if set(canon_list(other)) & set(heard_part):
+                detail = "Two speech models heard something else here, and they agree on at least part of it."
+            else:
+                title = "Please listen: hard to hear"
+                detail = ("Two speech models listened here. Neither found the script's words and they do not "
+                          f'agree with each other (the second heard "{other or "nothing"}"), so the words may '
+                          "be right but unclear.")
         return make(
-            "word-heard-differently", PLEASE_CHECK,
-            "Please listen: heard differently from the script",
-            "Speech recognition heard something else here"
-            + (" and was not sure of it." if unsure else "."),
+            "word-heard-differently", PLEASE_CHECK, title, detail,
             f'script: "{written}"; heard: "{said}"',
             "Listen to the clip. Record the line again only if it really is said differently.",
         )
@@ -466,6 +559,8 @@ class Comparison:
     def _cut_off(self, earlier: list) -> list:
         if not cut_at_end(self.audio, self.heard):
             return []
+        if self.second is not None and any(self.heard[-1] is w for w in self.second.heard):
+            return []  # its times are too rough to tell a cut from a word that ends with the film
         last_heard = self.h[-1]
         # did the end of the script come through?
         matched_end = bool(self.ops) and self.ops[-1].kind == "match"

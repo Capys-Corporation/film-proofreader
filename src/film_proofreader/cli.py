@@ -44,10 +44,12 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--language", default="en", help="spoken language, or auto (default: %(default)s)")
     check.add_argument("--threads", type=int, default=0, help="CPU threads (default: all)")
     check.add_argument("--no-speech", action="store_true", help="skip the spoken words")
+    check.add_argument("--one-listener", action="store_true",
+                       help="do not check doubts with the second speech model (more false alarms)")
     check.add_argument("--no-screen", action="store_true", help="skip the on-screen words")
     check.add_argument("--quiet", action="store_true", help="no progress messages")
 
-    fetch = commands.add_parser("models", help="download the speech model now, for offline use")
+    fetch = commands.add_parser("models", help="download the speech models now, for offline use")
     fetch.add_argument("--model", default="")
     fetch.add_argument("--language", default="en")
 
@@ -97,7 +99,8 @@ def _check(args) -> int:
         names = read_text(args.names) if args.names else None
         report = check(
             args.film, script, names,
-            Options(args.model, args.language, not args.no_speech, not args.no_screen, args.threads),
+            Options(args.model, args.language, not args.no_speech, not args.no_screen, args.threads,
+                    not args.one_listener),
             progress,
         )
     except (CannotCheck, OSError) as error:
@@ -147,6 +150,11 @@ def main(argv: list | None = None) -> int:
 
         try:
             name = Recogniser(args.model, args.language).name
+            if args.language == "en":
+                from .fit import SecondListener
+
+                SecondListener()
+                name += " and the second listener"
         except Exception as error:
             print(f"film-proofreader: could not get the model: {clean(error)}", file=sys.stderr)
             return EXIT_COULD_NOT_CHECK

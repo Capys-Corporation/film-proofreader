@@ -16,6 +16,7 @@ EXTRA = set("""
     loadshedding login logins mzansi online offline pap potjie rand rands
     robotics screenshot selfie selfies signup smartphone spaza spazas stokvel
     stokvels ubuntu veld vetkoek voetsek wifi website websites yebo
+    csv docx gif jpeg jpg mp3 mp4 pdf png pptx svg xlsx zip
 """.split())
 
 _LETTERS = "abcdefghijklmnopqrstuvwxyz"

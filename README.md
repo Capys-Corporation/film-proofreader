@@ -12,7 +12,7 @@ It runs on an ordinary computer without a graphics card. It is free, uses no pai
 |---|---|
 | Is the file whole? | frames or sound that will not decode, stretches of zero bytes, a file that ends early, picture and sound of different length |
 | Do the spoken words match the script? | a line missing, added, changed or said twice, an ending cut off mid-word |
-| Do names match your list? | a brand, person or web address where the speech model heard something else: a prompt to listen, not a check of how it was said |
+| Do names match your list? | a brand, person or web address where both speech models heard something else: a prompt to listen, not a check of how it was said |
 | Are the words on screen right? | a misspelt name or title, a price that is not in the script, text gone too quickly to read |
 
 Without a script it still checks the file, the names and the words on screen, and tells you what it could not check.
@@ -24,7 +24,7 @@ You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html) (bo
 ```sh
 git clone https://github.com/Capys-Corporation/film-proofreader
 pip install ./film-proofreader
-film-proofreader models      # downloads the speech model once, about 490 MB
+film-proofreader models      # downloads the two speech models once, about 590 MB
 ```
 
 ## Use it from the command line
@@ -42,6 +42,7 @@ It prints a short summary and writes `film-proof.html`, one file with the findin
 | `--fail-on please-check` | exit with 1 for anything that needs a look |
 | `--model large-v3-turbo` | a bigger speech model (about 1.6 GB, slower; we have not measured it) |
 | `--language af` | spoken language, or `auto`; only English has been measured, and the spelling check is English only |
+| `--one-listener` | leave out the second speech model: quicker, but far more false alarms |
 | `--no-speech`, `--no-screen` | skip a check |
 
 Exit code: `0` nothing likely wrong, `1` something likely wrong, `2` it could not check.
@@ -101,16 +102,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Capys-Corporation/film-proofreader@v0.1.0
+      - uses: Capys-Corporation/film-proofreader@v0.2.0
         with:
           film: advert/film.mp4
           script: advert/script.txt
           names: advert/names.txt
 ```
 
-The action installs FFmpeg if it is missing, keeps the speech model between runs, writes a job summary and uploads the report. **The report holds pieces of the film's sound and picture and the words it heard. GitHub stores it, and in a public project other people can open it, so only check films there that you have the right to share.** Please do not attach reports that show people's faces, voices or private details.
+The action installs FFmpeg if it is missing, keeps the speech models between runs, writes a job summary and uploads the report. **The report holds pieces of the film's sound and picture and the words it heard. GitHub stores it, and in a public project other people can open it, so only check films there that you have the right to share.** Please do not attach reports that show people's faces, voices or private details.
 
 The report is kept for 14 days; `artifact-name: ""` keeps nothing. The action needs a Linux runner and no secrets or write permissions. A complete workflow is in [examples/workflow.yml](examples/workflow.yml).
+
+## Two listeners
+
+One speech model alone gives many false alarms: it drops short words and writes names it never met as words it knows. So a difference is reported only when **two different speech models** both fail to find the script's words:
+
+1. Whisper (`small.en`) writes down what it hears, and that is compared with the script.
+2. Wherever that differs, a second, smaller model (NVIDIA Parakeet, 110 million weights) is asked. If it wrote down exactly the script's words there, or if the script's words explain the sound nearly as well as any other words could, the difference is dropped. Names and words from other languages are compared by sound, because no model knows how to spell them.
+
+Where Whisper loses a whole passage and the second model does not, the second model's words are compared.
+
+Neither model is ever told what the script says. The comparison comes afterwards, so they cannot "hear" words just because you expected them. When both hear the same unscripted words, the difference always stays in the report. When they hear two different things, the report says **hard to hear** instead of heard differently.
+
+The second model only knows English. For other languages there is one listener, and more false alarms.
 
 ## What it judges, and what it only notes
 
@@ -134,8 +148,12 @@ Films are full of lettering that is not a caption: a page someone is holding, a 
 
 Please read these before you trust it.
 
-- **"No difference heard" never means "pronounced correctly".** Speech recognition can turn a badly said word into the right spelling. Listen to names yourself.
-- Speech recognition is weaker on African accents than on American and British ones, and weaker still on names. Expect more "please check" there. There is no measured figure for South African English.
+- **"No difference heard" never means "pronounced correctly".** Speech recognition can turn a badly said word into the right spelling, and names are compared by sound with some room to spare. Listen to names yourself.
+- **A slip that sounds nearly like the right word can pass:** "on" for "in", "gold" for "goal", "Cappy" for "Capys" where the voice swallows the last letter. A name that differs from yours only in a vowel will usually pass.
+- **It cannot hear a mistake that both speech models correct by themselves.** They sometimes write down the word that ought to be there.
+- It does not check exclamations ("hey", "eish", "shhh"), a second price beside the price in your script, or amounts in a list on an app screen.
+- It cannot tell strong accents and unclear speech from a wrong word. It then says "hard to hear", and you have to listen.
+- Speech recognition is weaker on African accents than on American and British ones, and weaker still on names. Our figures come from adverts with made (synthetic) South African voices. We have no figures for real people talking.
 - Singing, loud music and people talking over each other cause extra or missing words.
 - Fancy, moving, small or low-contrast lettering is misread or not seen at all. Text on signs inside your footage is read too.
 - Text on screen for less than about half a second may not be read at all.
@@ -148,19 +166,17 @@ Measured results, including what it missed, are in [docs/ACCURACY.md](docs/ACCUR
 
 ## What it found on our own adverts
 
-On eight finished adverts of our own it reported nothing as likely wrong and 30 things to check. Five pointed at real differences between a film and its script; we judged the other 25 to be false alarms, mostly names and short words the speech model heard differently (we checked against the pictures and captions, not by ear).
+On fifty finished films of our own version 0.2.0 gave 19 false alarms, about two for every five films; version 0.1.0 gave 119. On films that no rule had seen before it was between one in four films and one in each film. We judged by the pictures, the captions and what the speech models wrote down, not by ear.
 
-Then we planted mistakes in six of them. It noticed 141 of 143 differences between script and speech, and all 21 misspellings in captions and titles. It noticed none of the 23 misspellings in lettering inside the scene, such as app screens, which it does not judge. Read [the figures](docs/ACCURACY.md) before you rely on it.
+Then we planted mistakes in 38 of them. It noticed 1187 of 1205 differences between script and speech (0.1.0: 1148), and 163 of 165 misspellings in captions and titles. It noticed only 9 of the 85 misspellings in lettering inside the scene, such as app screens, which it does not judge. Read [the figures](docs/ACCURACY.md) before you rely on it.
 
 ## Privacy
 
-When you run it yourself, your film, script and names file stay on your computer. The tool makes no network requests while checking, with one exception: the first time, the speech model is downloaded from Hugging Face. After `film-proofreader models` it works offline. The HTML report contains pieces of your sound and picture, so share it as carefully as the film.
-
-The speech recogniser is never shown your script, so it cannot "hear" words just because you expected them.
+When you run it yourself, your film, script and names file stay on your computer. The tool makes no network requests while checking, with one exception: the first time, the speech models are downloaded, one from Hugging Face and one from GitHub. After `film-proofreader models` it works offline. The HTML report contains pieces of your sound and picture, so share it as carefully as the film.
 
 ### What is checked about the download
 
-The two default models (`small.en` for English, `small` for other languages) are fetched over https from one fixed revision on Hugging Face. Each file must have the size and SHA-256 fingerprint written in [models.py](src/film_proofreader/models.py), or nothing is kept. Any other `--model` name is downloaded by faster-whisper, over https but without these two checks.
+The two default models (`small.en` for English, `small` for other languages) are fetched over https from one fixed revision on Hugging Face. The second listener is one archive from a release of the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project on GitHub; only two named files are taken out of it. Each file must have the size and SHA-256 fingerprint written in [models.py](src/film_proofreader/models.py), or nothing is kept. Any other `--model` name is downloaded by faster-whisper, over https but without these two checks.
 
 ## Hostile files
 

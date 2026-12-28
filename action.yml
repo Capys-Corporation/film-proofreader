@@ -69,13 +69,13 @@ runs:
         "$PYTHON" -m venv "$RUNNER_TEMP/film-proofreader"
         "$RUNNER_TEMP/film-proofreader/bin/pip" install --quiet "$SOURCE"
 
-    - name: Keep the speech model between runs
+    - name: Keep the speech models between runs
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache/film-proofreader
           ~/.cache/huggingface/hub
-        key: film-proofreader-model-${{ inputs.model }}-${{ inputs.language }}
+        key: film-proofreader-models-2-${{ inputs.model }}-${{ inputs.language }}
 
     - name: Check the film
       id: check

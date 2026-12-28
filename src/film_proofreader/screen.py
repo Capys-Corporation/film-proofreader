@@ -53,6 +53,7 @@ class ScreenText:
     box: tuple = (0, 0, 0, 0)
     crop: bytes = b""
     background: bool = False  # one of many lines of a page inside the picture
+    part_of_page: bool = False  # shown on such a page, but the voice says about the same
     cut_left: bool = False  # touches the edge, so its first word may be cut off
     cut_right: bool = False
     still: bool = True  # it stays where it is, at one size

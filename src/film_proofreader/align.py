@@ -34,6 +34,22 @@ def _similarity(a: str, b: str) -> float:
 
 
 def align(script: list, heard: list) -> list:
+    """The cheapest way to turn one list of words into the other.
+
+    Only a band around the diagonal is worked out. Leaving a band of this width
+    costs about 0.9 for each step sideways, so when the cheapest way inside it is
+    much cheaper than that, there is no better one outside; else the band grows.
+    """
+    longest = max(len(script), len(heard))
+    band = 60 + abs(len(script) - len(heard))
+    while True:
+        cost, ops = _align(script, heard, band)
+        if band >= longest or cost <= 0.4 * (band - abs(len(script) - len(heard))):
+            return ops
+        band *= 2
+
+
+def _align(script: list, heard: list, band: int) -> tuple:
     n, m = len(script), len(heard)
     inf = float("inf")
     # state 0: after match/sub, 1: inside a run of "del", 2: inside a run of "ins"
@@ -47,7 +63,7 @@ def align(script: list, heard: list) -> list:
             back[(i, j, state)] = origin
 
     for i in range(n + 1):
-        for j in range(m + 1):
+        for j in range(max(0, i - band), min(m, i + band) + 1):
             for state in (0, 1, 2):
                 here = cost[i][j][state]
                 if here == inf:
@@ -89,7 +105,7 @@ def align(script: list, heard: list) -> list:
         ops.append(Op(kind, pi, i, pj, j))
         i, j, state = pi, pj, pstate
     ops.reverse()
-    return ops
+    return min(cost[n][m]), ops
 
 
 @dataclass

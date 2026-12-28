@@ -15,7 +15,7 @@ from dataclasses import replace
 from .align import align
 from .model import LIKELY_WRONG, NOTE, PLEASE_CHECK, Finding, Picture, span, timestamp
 from .spelling import is_run_together, is_word, suggestion
-from .text import canon_list, edit_distance, plain, squash
+from .text import canon_list, edit_distance, number_words, plain, squash
 
 _CODE = re.compile(r"[^\W\d_]\d|\d[^\W\d_]{2}|\d[^\W\d_]\d")
 _WORD = re.compile(r"[^\W\d_]+(?:['\u2019-][^\W\d_]+)*")
@@ -94,7 +94,7 @@ def find_subtitles(texts: list, heard: list) -> list:
             said = bool(heard) and len(canon_list(text.text)) >= 3 and spoken_at(text, heard)
             in_place = {squash(c.text) for c in captions if _sits_with(text, c)} - {squash(text.text)}
             if said or len(in_place) >= 3:
-                text = replace(text, background=False)
+                text = replace(text, background=False, part_of_page=len(in_place) < 3)
         out.append(text)
     return out
 
@@ -117,6 +117,16 @@ def _script_words(script) -> set:
     for piece in [*script.words, *" ".join(script.screen_lines).split()]:
         out.update(plain(w) for w in _WORD.findall(piece))
     return out
+
+
+def _with_a_word_stuck_on(candidate: str, keys: list) -> bool:
+    """The reader lost the space: "InCalmBaby" is the word "In" and the name, spelt right."""
+    for key in keys:
+        before, there, after = candidate.partition(key)
+        if there and (not before or len(before) > 1 and is_word(before)) \
+                and (after in ("", "s") or len(after) > 1 and is_word(after)):
+            return True
+    return False
 
 
 def check_names(text, names: list, known: set) -> tuple:
@@ -143,7 +153,7 @@ def check_names(text, names: list, known: set) -> tuple:
                     continue
                 key = min(keys, key=lambda k: edit_distance(candidate, k, 3))
                 if distance <= _allowed(key) + (1 if name.address else 0):
-                    if candidate in (key + "s", "the" + key) or fold(candidate) == fold(key):
+                    if _with_a_word_stuck_on(candidate, keys) or fold(candidate) == fold(key):
                         exact.append(set(range(i, i + length)))
                     else:
                         near.append((distance, i, i + length))
@@ -174,7 +184,26 @@ def check_names(text, names: list, known: set) -> tuple:
     return findings, bad
 
 
-def check_words(text, script_words: set, name_words: set) -> list:
+def _half_hidden(word: str, text, texts: list) -> bool:
+    """The start of a longer word that stands in the same place a moment before or after."""
+    size = text.box[3] - text.box[1]
+    line = squash(text.text)
+    for other in texts:
+        if other is text or other.start > text.end + 5 or text.start > other.end + 5:
+            continue
+        if abs(other.box[0] - text.box[0]) > 0.5 * size or abs(other.box[1] - text.box[1]) > 0.5 * size:
+            continue
+        longer = squash(other.text)
+        if len(longer) > len(line) >= 6 and line.endswith(squash(word)) and longer.startswith(line[:-1]) \
+                and not longer.startswith(line):
+            return True  # the line goes on behind whatever covers it
+        for whole in map(plain, _WORD.findall(other.text)):
+            if len(whole) > len(word) >= 4 and whole.startswith(word[:-1]) and is_word(whole):
+                return True
+    return False
+
+
+def check_words(text, script_words: set, name_words: set, texts: list = ()) -> list:
     out = []
     # web paths and codes such as "c3efad75" are not words
     written = " ".join(
@@ -191,9 +220,11 @@ def check_words(text, script_words: set, name_words: set) -> list:
             continue  # an abbreviation
         if re.search(r"(.)\1\1", lower):
             continue  # a pattern in the picture read as letters
+        if _half_hidden(lower, text, texts):
+            continue  # something slid over the end of the word
         if any(rest in script_words or (len(rest) >= 4 and is_word(rest))
-               for edge, rest in ((lower[0], lower[1:]), (lower[-1], lower[:-1])) if edge in "li"):
-            continue  # a bar or the edge of a shape read as "l" or "I"
+               for edge, rest in ((lower[0], lower[1:]), (lower[-1], lower[:-1])) if edge in "lia" and edge != rest[-1:]):
+            continue  # a bar or the edge of a shape read as "l" or "I", or "want a" without its space
         parts = re.findall(r"[A-Z]?[a-z']+|[A-Z]+(?![a-z])", word)
         if len(parts) > 1 and all(is_word(p) for p in parts):
             continue  # WordsRunTogether
@@ -238,7 +269,7 @@ def check_words(text, script_words: set, name_words: set) -> list:
 def _prices(text: str) -> set:
     out = set()
     for sign, amount in _PRICE.findall(text):
-        amount = amount.replace(",", "")
+        amount = re.sub(r",(\d\d)$", r".\1", amount).replace(",", "")  # "R 500,00" is R500
         out.add((sign, amount[:-3] if amount.endswith(".00") else amount))
     return out
 
@@ -273,10 +304,24 @@ def check_prices(text, wanted: set) -> list:
     return out
 
 
+def _runs_on(wanted: str, shown: str, first: bool, last: bool) -> bool:
+    """A long number shown in two captions: "four thousand," and then "eight hundred and fifty"."""
+    if not (wanted.isdigit() and shown.isdigit() and len(wanted) < 10 and len(shown) < 10):
+        return False
+    whole, part = number_words(int(wanted)), number_words(int(shown))
+    return last and whole.startswith(part + " ") or first and whole.endswith(" " + part)
+
+
 def check_captions(text, script_canon: list, heard: list = ()) -> list:
     """A caption that nearly matches a line of the script, but not quite."""
-    shown = canon_list(text.text)
-    if len(shown) < 4 or not script_canon:
+    written = text.text.split()
+    # a star or a dot in the picture read as a sign
+    while written and not squash(written[0]) and written[0] != "&":
+        written = written[1:]
+    while written and not squash(written[-1]):
+        written = written[:-1]
+    shown = canon_list(" ".join(written))
+    if len(shown) < 4 or not script_canon or text.part_of_page:
         return []
     if heard and spoken_at(text, heard, share=1.0):
         return []  # the caption says what the voice says; speech is compared separately
@@ -295,6 +340,10 @@ def check_captions(text, script_canon: list, heard: list = ()) -> list:
     if not swaps or len(swaps) > 2 or len(window) != size:
         return []
     pairs = [(window[o.i1], shown[o.j1]) for o in swaps]
+    if len(pairs) == 1 and shown[0].isdigit() and pairs[0][1] == shown[0] and not pairs[0][0].isdigit():
+        return []  # the number of a step in front of its heading: "7 Hold a message"
+    if len(pairs) == 1 and _runs_on(*pairs[0], first=pairs[0][1] == shown[0], last=pairs[0][1] == shown[-1]):
+        return []
     # words run together or cut in two by the reader are not differences
     if "".join(window) == "".join(shown) or all(fold(a) == fold(b) for a, b in pairs):
         return []
@@ -367,6 +416,9 @@ def check_brief(texts: list, known: set, heard: list = (), script_canon: str = "
             continue  # half a word caught while moving on or off
         if spoken_at(text, list(heard), script_canon):
             continue  # a subtitle: the viewer hears it
+        if any(other is not text and squash(other.text) == squash(text.text)
+               and other.end - other.start + 0.2 >= need for other in texts):
+            continue  # it can be read elsewhere, such as at the start of a film that loops
         if any(
             other is not text and other.end >= text.start - 0.6 and other.start <= text.end + 0.6
             and (squash(text.text) in squash(other.text) or squash(other.text) in squash(text.text)
@@ -375,7 +427,8 @@ def check_brief(texts: list, known: set, heard: list = (), script_canon: str = "
         ):
             continue  # part of an animation or a change of text
         if any(other is not text and other.end >= text.start - 2 and other.start <= text.end + 2
-               and other.end - other.start > length and _mostly_in(text, other) for other in texts):
+               and other.end - other.start >= length - 0.05 and len(other.text) > len(text.text)
+               and _mostly_in(text, other) for other in texts):
             continue  # a piece of a longer line, caught while it moved
         out.append((text, _finding(
             text, "text-too-brief", PLEASE_CHECK,
@@ -469,6 +522,15 @@ def check(texts: list, script=None, names: list | None = None, heard: list = ())
     doubts: list = []  # what looked odd in it
     unknown: list = []  # (word, finding) for words that may simply be names
 
+    amounts = [(text, _prices(text.text)) for text in texts]
+
+    def in_a_list(text) -> bool:
+        """Beside the script's own price it is another offer; one of three or more amounts
+        at once, none of them the script's, belongs to an app or a page."""
+        there = [found for other, found in amounts
+                 if found and other is not text and other.start < text.end and text.start < other.end]
+        return any(found & wanted_prices for found in there) or len(set().union(*there, _prices(text.text))) >= 3
+
     brief = check_brief(texts, known, heard, squash("".join(script_canon)))
     briefed = {id(text) for text, _ in brief}
 
@@ -497,12 +559,12 @@ def check(texts: list, script=None, names: list | None = None, heard: list = ())
             continue
         for finding in name_findings:
             keep(finding.evidence, finding, text)
-        for key, finding in check_words(text, script_words, name_words | name_parts):
+        for key, finding in check_words(text, script_words, name_words | name_parts, texts):
             if finding.level == NOTE:
                 unknown.append((key, finding))
             else:
                 keep(key, finding, text)
-        for key, finding in check_prices(text, wanted_prices):
+        for key, finding in [] if in_a_list(text) else check_prices(text, wanted_prices):
             keep(key, finding)
         if not name_findings:
             for key, finding in check_captions(text, script_canon, heard):

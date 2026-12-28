@@ -21,6 +21,7 @@ Some installed packages carry parts with stronger conditions than their own lice
 | Model | Licence | Where it comes from |
 |---|---|---|
 | Whisper small.en and small, converted for CTranslate2 | MIT | downloaded from Hugging Face on first use (`Systran/faster-whisper-small.en`, `Systran/faster-whisper-small`), checked against a fingerprint |
+| NVIDIA [parakeet-tdt_ctc-110m](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA NeMo and Suno.ai, the second listener. Changed: its CTC part only, converted to ONNX with 8-bit weights by the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): name the makers if you pass it on | downloaded from a sherpa-onnx release on GitHub on first use, checked against a fingerprint; not part of this repository |
 | Silero voice activity detector | MIT | inside the faster-whisper package |
 | PP-OCR text detection and recognition models | Apache-2.0, copyright the PaddleOCR authors (Baidu) | inside the RapidOCR package |
 
